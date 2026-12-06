@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '45';
+const APP_V = '46';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -1112,8 +1112,8 @@ function openReport(date, type) {
   const subj = 'Security Report – ' + fDayE(date) + ' – ' + (T.name || type);
   openSheet(`${head2('تقرير الشفت')}<span class="mute">هذا تقرير الشفت كامل للتيم. أرسله على Outlook لمستر تركي ومستر محمد، وانسخه لشات تيمز.</span>
   <div class="report" id="repText" style="max-height:45vh;overflow:auto">${esc(txt)}</div>
-  <div class="grid2"><button class="btn gold" data-act="rep-copy" data-d="${esc(date)}" data-t="${esc(type)}">نسخ (لتيمز)</button><a class="btn" href="ms-outlook://compose?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(txt)}">Outlook</a></div>
-  <a class="btn2" href="mailto:?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(txt)}" style="text-align:center">إيميل (تطبيق البريد)</a>
+  <div class="grid2"><button class="btn gold" data-act="rep-copy" data-d="${esc(date)}" data-t="${esc(type)}">نسخ (لتيمز)</button><a class="btn" href="ms-outlook://compose?to=mohamed.ahmed%40fourseasons.com&cc=turki.alhamdi%40fourseasons.com&subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(txt)}">Outlook</a></div>
+  <a class="btn2" href="mailto:mohamed.ahmed@fourseasons.com?cc=turki.alhamdi%40fourseasons.com&subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(txt)}" style="text-align:center">إيميل (تطبيق البريد)</a>
   <div class="grid2"><a class="btn2" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">واتساب</a><button class="btn2" data-act="pdf">${IC.dl} PDF</button></div>`);
 }
 
