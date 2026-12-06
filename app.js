@@ -69,13 +69,11 @@ const DEFAULT_CFG = {
     { id: 'gate', name: 'Gate', kind: 'normal', points: P('gate', ['Gate']) },
     { id: 'eng', name: 'Engineering Department', kind: 'normal', points: P('eng', ['Engineering – Point 1', 'Engineering – Point 2']) },
     { id: 'pantry', name: 'Service Building Pantries', kind: 'pantry', points: P('pantry', ['Pantry 7001', 'Pantry 7003', 'Pantry 7004', 'Pantry 7101', 'Pantry 7104', 'Pantry 7105', 'Pantry 7106', 'Pantry 7107']) },
-    { id: 'rest', name: 'Restaurants', kind: 'night', points: P('rest', ['Spiaggia Restaurant', 'Main Kitchen', 'Restaurant 3']) },
-    { id: 'spa', name: 'Spa', kind: 'night', points: P('spa', ['Spa']) },
-    { id: 'blevel', name: 'B Level', kind: 'night', points: P('blevel', ['B Level – Corridors', 'B Level – Staff Areas']) },
-    { id: 'loading', name: 'Loading Area', kind: 'night', points: P('loading', ['Loading Area']) }
+    { id: 'blevel', name: 'B Level', kind: 'night', points: P('blevel', ['B Level – Corridors', 'B Level – Staff Areas']) }
   ]
 };
 
+const CLOSING = [{"id": "cl-spiaggia", "name": "مطعم سبياجه · Spiaggia", "items": [{"id": "cl-spiaggia-1", "name": "التشييك على الباب الأمامي والتأكد من إغلاقه وسلامته"}, {"id": "cl-spiaggia-2", "name": "التشييك على الباب الخلفي والتأكد من إغلاقه وسلامته"}, {"id": "cl-spiaggia-3", "name": "التشييك على منطقة المطبخ والتأكد من سلامتها"}, {"id": "cl-spiaggia-4", "name": "التأكد من نظافة المنطقة المحيطة بالمطعم وترتيبها"}, {"id": "cl-spiaggia-5", "name": "التشييك على جميع الأجهزة والآلات والأفران والتأكد من إطفائها"}]}, {"id": "cl-alforn", "name": "مطعم الفرن · Al Forn", "items": [{"id": "cl-alforn-1", "name": "التشييك على الباب الأمامي والتأكد من إغلاقه وسلامته"}, {"id": "cl-alforn-2", "name": "التشييك على الباب الخلفي والتأكد من إغلاقه وسلامته"}, {"id": "cl-alforn-3", "name": "التشييك على منطقة المطبخ والتأكد من سلامتها"}, {"id": "cl-alforn-4", "name": "التأكد من نظافة المنطقة المحيطة بالمطعم وترتيبها"}, {"id": "cl-alforn-5", "name": "التشييك على جميع الأجهزة والآلات والأفران والتأكد من إطفائها"}]}, {"id": "cl-seagrain", "name": "سي قرين · Sea Grain", "items": [{"id": "cl-seagrain-1", "name": "التشييك على الباب الأمامي والتأكد من إغلاقه وسلامته"}, {"id": "cl-seagrain-2", "name": "التشييك على الباب الخلفي والتأكد من إغلاقه وسلامته"}, {"id": "cl-seagrain-3", "name": "التشييك على منطقة المطبخ والتأكد من سلامتها"}, {"id": "cl-seagrain-4", "name": "التأكد من نظافة المنطقة المحيطة بالمطعم وترتيبها"}, {"id": "cl-seagrain-5", "name": "التشييك على جميع الأجهزة والآلات والأفران والتأكد من إطفائها"}]}, {"id": "cl-vivi", "name": "مطعم فيفي · Vivi", "items": [{"id": "cl-vivi-1", "name": "التشييك على الباب الأمامي والتأكد من إغلاقه وسلامته"}, {"id": "cl-vivi-2", "name": "التشييك على الباب الخلفي والتأكد من إغلاقه وسلامته"}, {"id": "cl-vivi-3", "name": "التشييك على منطقة المطبخ والتأكد من سلامتها"}, {"id": "cl-vivi-4", "name": "التأكد من نظافة المنطقة المحيطة بالمطعم وترتيبها"}, {"id": "cl-vivi-5", "name": "التشييك على جميع الأجهزة والآلات والأفران والتأكد من إطفائها"}]}, {"id": "cl-spa", "name": "السبا · Spa", "items": [{"id": "cl-spa-1", "name": "التشييك على الأبواب والتأكد من إغلاقها وسلامتها"}, {"id": "cl-spa-2", "name": "التشييك على جميع المرافق والتأكد من سلامتها"}, {"id": "cl-spa-3", "name": "التأكد من نظافة وترتيب المنطقة"}, {"id": "cl-spa-4", "name": "التأكد من عدم وجود أي ملاحظات أو مخاطر"}]}, {"id": "cl-fitness", "name": "الفيتنس · Fitness Center", "items": [{"id": "cl-fitness-1", "name": "التشييك على الأبواب والتأكد من إغلاقها وسلامتها"}, {"id": "cl-fitness-2", "name": "التشييك على الأجهزة والمعدات الرياضية والتأكد من سلامتها"}, {"id": "cl-fitness-3", "name": "التأكد من نظافة وترتيب المنطقة"}, {"id": "cl-fitness-4", "name": "التأكد من عدم وجود أي ملاحظات أو مخاطر"}]}, {"id": "cl-mainhub", "name": "المين هب · Main Hub", "items": [{"id": "cl-mainhub-1", "name": "التشييك على جميع مناطق المطابخ والتأكد من نظافتها وسلامتها"}, {"id": "cl-mainhub-2", "name": "التشييك على لمة الكانتين (Lamma Canteen) والتأكد من نظافته وترتيبه"}, {"id": "cl-mainhub-3", "name": "التشييك على مكاتب الموارد البشرية (HR Offices) والتأكد من إغلاقها وسلامتها"}, {"id": "cl-mainhub-4", "name": "التأكد من عدم وجود أي ملاحظات أو مخاطر في المنطقة"}]}, {"id": "cl-loading", "name": "اللودينق ايريا · Loading Area", "items": [{"id": "cl-loading-1", "name": "التشييك على جميع أبواب المنطقة والتأكد من إغلاقها وسلامتها"}, {"id": "cl-loading-2", "name": "التأكد من نظافة المنطقة وترتيبها"}, {"id": "cl-loading-3", "name": "التشييك على البقيات والتأكد من وقوفها في الأماكن المخصصة لها"}, {"id": "cl-loading-4", "name": "التأكد من ترتيب البقيات وعدم وجود أي عوائق في المنطقة"}]}, {"id": "cl-kids", "name": "كيدز كلوب · Kids Club", "items": [{"id": "cl-kids-1", "name": "التشييك على جميع الأبواب والتأكد من إغلاقها وسلامتها"}, {"id": "cl-kids-2", "name": "التشييك على منطقة المطبخ والتأكد من نظافتها وسلامتها"}, {"id": "cl-kids-3", "name": "التشييك على المكتب والتأكد من إغلاقه وسلامته"}, {"id": "cl-kids-4", "name": "التأكد من عدم وجود أي ملاحظات أو مخاطر في المنطقة"}]}, {"id": "cl-teen", "name": "تين سنتر · Teen Center", "items": [{"id": "cl-teen-1", "name": "التشييك على جميع الأبواب والتأكد من إغلاقها وسلامتها"}, {"id": "cl-teen-2", "name": "التشييك على الكهرباء والتوصيلات والأجهزة الكهربائية والتأكد من سلامتها"}, {"id": "cl-teen-3", "name": "التشييك على منطقة المطبخ والتأكد من نظافتها وسلامتها"}, {"id": "cl-teen-4", "name": "التأكد من عدم وجود أي ملاحظات أو مخاطر في المنطقة"}]}, {"id": "cl-tennis", "name": "محل التنس والملاعب · Tennis", "items": [{"id": "cl-tennis-1", "name": "التشييك على كشافات إنارة الملعب والتأكد من سلامتها"}, {"id": "cl-tennis-2", "name": "التشييك على الزجاج المحيط بالملعب والتأكد من عدم وجود كسور أو تلفيات"}, {"id": "cl-tennis-3", "name": "التأكد من نظافة الملعب وترتيبه"}, {"id": "cl-tennis-4", "name": "التشييك على محل التنس والتأكد من إغلاق الأبواب وسلامتها"}, {"id": "cl-tennis-5", "name": "التأكد من عدم وجود أي ملاحظات أو مخاطر في المنطقة"}]}, {"id": "cl-beach", "name": "الشاطئ · Beach Area", "items": [{"id": "cl-beach-1", "name": "التشييك على الشاطئ من خلف فئة الـ 100"}, {"id": "cl-beach-2", "name": "التشييك على الشاطئ من خلف فئة الـ 300"}, {"id": "cl-beach-3", "name": "التأكد من نظافة الشاطئ وترتيبه"}, {"id": "cl-beach-4", "name": "التأكد من عدم وجود أي ملاحظات أو مخاطر في المنطقة"}]}];
 /* ================= firebase ================= */
 let app, auth, db, fbCfg;
 const OWNER_UID = 'WB18MDKFzxR8VKsVutVHmWQIQyQ2';
@@ -111,7 +109,10 @@ const doneIn = (sh, n, checks) => pts(sh).filter(p => (checks || sh.checks || {}
 const curRound = sh => { const r = (sh.rounds || []).at(-1); return r && r.status === 'active' ? r : null };
 const rStat = (sh, r) => r.status === 'active' ? (Date.now() > r.startAt + sh.minutes * 60000 ? 'overdue' : 'active') : r.status;
 const myShift = () => S.shifts.find(s => s.staffUid === S.user?.uid && !s.endAt);
-const zonesFor = type => (S.cfg?.zones || []).filter(z => z.kind !== 'night' || type === 'night');
+const OLD_NIGHT = ['rest', 'spa', 'loading'];
+const zonesFor = type => (S.cfg?.zones || []).filter(z => !OLD_NIGHT.includes(z.id) && (z.kind !== 'night' || type === 'night'));
+const clItems = sh => (sh.closingList || []).flatMap(a => a.items.map(i => ({ ...i, area: a.name, aid: a.id })));
+const clAreaDone = (sh, a) => a.items.filter(i => sh.closing?.[i.id]).length;
 const openHandovers = () => S.handovers.filter(h => h.status === 'open');
 
 /* ================= photos ================= */
@@ -185,7 +186,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '12';
+const APP_V = '13';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -352,7 +353,7 @@ function vStart() {
   const T = S.cfg.shiftTypes || {};
   const t = T[S.pickType] || {};
   const np = zonesFor(S.pickType).reduce((a, z) => a + (z.points || []).length, 0);
-  const night = (S.cfg.zones || []).filter(z => z.kind === 'night').map(z => z.name);
+  const night = [...zonesFor('night').filter(z => z.kind === 'night').map(z => z.name), 'تشييك الإغلاق (12 منطقة)'];
   return `<div class="wrap">
   <div class="hero"><span class="sub">${new Date().getHours() < 12 ? 'صباح الخير' : 'مساء الخير'}</span><b style="font-size:24px">${esc(S.me)}</b><span class="sub">${esc(fD.format(new Date()))}</span></div>
   <h1 style="font-size:18px">اختر الشفت</h1>
@@ -402,8 +403,19 @@ function vRound(sh) {
     if (n) h += `<div class="card"><b>الجولات</b>${(sh.rounds || []).map(x => `<div class="row"><span>الجولة ${x.n} · ${tm(x.startAt)} – ${tm(x.endAt)}</span><span>${doneIn(sh, x.n)}/${Pp.length} ${pill(x.status)}</span></div>`).join('')}</div>`;
     h += `<button class="btn2 btn-bad" data-act="new-inc">+ ملاحظة / مشكلة</button>`;
   }
+  if (sh.closingList) h += vClosing(sh);
   h += `<div class="grid2"><button class="btn2" data-act="new-ho">+ بند تسليم</button><button class="btn2" data-act="end-shift">إنهاء الشفت</button></div></div>`;
   return h;
+}
+function vClosing(sh) {
+  const L = sh.closingList; const full = L.filter(a => clAreaDone(sh, a) === a.items.length).length;
+  let h = `<div class="hero" style="margin-top:6px"><span class="sub">بعد التأكد من إغلاق جميع المطاعم والمرافق</span><div class="row" style="align-items:flex-end"><b style="font-size:20px">تشييك الإغلاق</b><b style="font-size:22px">${full} / ${L.length}</b></div><div class="bar"><i style="width:${Math.round(full / L.length * 100)}%"></i></div><span class="sub">مرة وحدة في الشفت · المناطق المكتملة</span></div><div class="list">`;
+  h += L.map(a => {
+    const d = clAreaDone(sh, a), n = a.items.length; const bad = a.items.some(i => sh.closing?.[i.id]?.ok === false);
+    const cls = d === n ? 'ok' : d ? 'warn' : 'mute'; const open = S.openZ === a.id;
+    return `<div class="zone"><button class="zh" data-act="zone" data-v="${esc(a.id)}" aria-expanded="${open}"><span class="badge ${cls}">${d === n ? IC.check : d ? IC.alert : IC.dash}</span><span class="nm"><b>${esc(a.name)}</b><span>${d === n ? 'مكتملة' : d ? 'باقي ' + (n - d) : 'لم تبدأ'}${bad ? ' · فيها ملاحظة' : ''}</span></span><b class="mute">${d}/${n}</b></button>${open ? `<div class="pts">${a.items.map(i => { const c = sh.closing?.[i.id]; return `<button class="pt" data-act="cl" data-v="${esc(i.id)}"><span>${esc(i.name)}</span>${c ? (c.ok ? `<span class="pill ok">${tm(c.at)}</span>` : `<span class="pill bad">ملاحظة · ${tm(c.at)}</span>`) : '<span class="pill mute">تشييك</span>'}</button>` }).join('')}</div>` : ''}</div>`;
+  }).join('');
+  return h + `</div>`;
 }
 function vCR(sh) {
   const cr = sh.cr || {}; const lb = cr.lobby || {}; const H = openHandovers();
@@ -611,7 +623,14 @@ function buildReport(date = S.supDate, type = S.supType) {
   if (exp) L('Points checked: ' + tot + ' / ' + exp);
   const pan = pointStats(patrol, 'pantry');
   if (pan.length) { const openP = pan.filter(o => o.last && !o.last.ok), un = pan.filter(o => !o.last); if (!openP.length && !un.length) L('All pantry doors were found closed and secured.'); for (const o of openP) L('• ' + o.name + ' found open / not secured' + (o.last.note ? ' – ' + o.last.note : ''), { photos: o.last.photo ? [o.last.photo] : [] }); if (un.length) L('Pantry points not checked: ' + un.map(o => o.name).join(', ')) }
-  const nt = pointStats(patrol, 'night'); if (nt.length) { const ok = nt.filter(o => o.n === o.exp && o.exp).length; L('Night points (Restaurants, Spa, B Level, Loading Area): ' + ok + ' / ' + nt.length + ' fully checked.') }
+  const nt = pointStats(patrol, 'night'); if (nt.length) { const ok = nt.filter(o => o.n === o.exp && o.exp).length; L('Night points (' + [...new Set(nt.map(o => o.zone))].join(', ') + '): ' + ok + ' / ' + nt.length + ' fully checked.') }
+  for (const s of patrol.filter(x => x.closingList)) {
+    const A2 = s.closingList; const full = A2.filter(a => clAreaDone(s, a) === a.items.length).length;
+    L('Night closing checklist (' + s.staff + '): ' + full + ' / ' + A2.length + ' areas fully checked.');
+    for (const a of A2) for (const i of a.items) { const c = s.closing?.[i.id]; if (c && !c.ok) L('• ' + a.name.split(' · ').pop() + ' – ' + (c.note || 'issue found') + ' (' + tme(c.at) + ', ' + c.by + ')', { photos: c.photo ? [c.photo] : [] }) }
+    const un = A2.filter(a => clAreaDone(s, a) < a.items.length).map(a => a.name.split(' · ').pop() + ' (' + clAreaDone(s, a) + '/' + a.items.length + ')');
+    if (un.length) L('Closing areas not completed: ' + un.join(', '));
+  }
   const obs = all.filter(o => o.kind !== 'pantry').flatMap(o => o.iss.map(c => ({ o, c })));
   if (obs.length) { L('Observations:'); for (const { o, c } of obs) L('• ' + o.name + (c.note ? ': ' + c.note : '') + ' (' + tme(c.at) + ', ' + c.by + ')', { photos: c.photo ? [c.photo] : [] }) }
   const M = missed(patrol); if (M.length) L('Points not checked: ' + M.map(m => m.p.name + ' (R' + m.n + ', ' + m.s + ')').join(', '));
@@ -719,13 +738,13 @@ const head2 = t => `<div class="row"><h2 style="font-size:20px">${t}</h2><button
 const photoField = (name, ids, label) => `<span class="lbl">${label}</span><div class="photos" id="ph-${name}">${(ids || []).map(id => imgTag(id)).join('')}<label class="addph">+ صورة<input type="file" accept="image/*" capture="environment" data-up="${name}"></label></div>`;
 function refreshPhotos(name, ids) { const el = $('#ph-' + name); if (!el) return; el.querySelectorAll('img').forEach(i => i.remove()); const add = el.querySelector('.addph'); for (const id of ids) { const im = document.createElement('img'); im.alt = 'صورة مرفقة'; im.dataset.ph = id; el.insertBefore(im, add) } hydrate(el) }
 
-function openCheck(pid) {
-  const sh = myShift(); const r = sh && curRound(sh); if (!r) return;
-  const p = pts(sh).find(x => x.id === pid); if (!p) return;
-  const ex = sh.checks?.[key(r.n, pid)];
-  S.ck = { pid, ok: ex ? ex.ok : true, photo: ex?.photo || null };
+function openCheck(pid, cl) {
+  const sh = myShift(); const r = sh && curRound(sh); if (!sh || (!r && !cl)) return;
+  const p = cl ? clItems(sh).map(i => ({ id: i.id, name: i.name, zone: i.area, kind: 'closing' })).find(x => x.id === pid) : pts(sh).find(x => x.id === pid); if (!p) return;
+  const ex = cl ? sh.closing?.[pid] : sh.checks?.[key(r.n, pid)];
+  S.ck = { pid, cl: !!cl, ok: ex ? ex.ok : true, photo: ex?.photo || null };
   const pan = p.kind === 'pantry';
-  openSheet(`<div class="row"><div style="display:flex;flex-direction:column"><span class="mute">${esc(p.zone)} · الجولة ${r.n}</span><h2 style="font-size:20px">${esc(p.name)}</h2></div><button class="btn2" data-act="close">إغلاق</button></div>
+  openSheet(`<div class="row"><div style="display:flex;flex-direction:column"><span class="mute">${esc(p.zone)} · ${cl ? 'تشييك الإغلاق' : 'الجولة ' + r.n}</span><h2 style="font-size:20px">${esc(p.name)}</h2></div><button class="btn2" data-act="close">إغلاق</button></div>
   <span class="lbl">${pan ? 'حالة باب البانتري' : 'الحالة'}</span>
   <div class="choice"><button class="ok ${S.ck.ok ? 'on' : ''}" data-act="ck" data-v="1">${pan ? 'مقفل ومؤمّن' : 'سليم'}</button><button class="bad ${S.ck.ok ? '' : 'on'}" data-act="ck" data-v="0">${pan ? 'مفتوح / فيه مشكلة' : 'فيه ملاحظة'}</button></div>
   <div class="field"><label for="ckNote">ملاحظة</label><textarea id="ckNote" placeholder="${pan ? 'مثال: الباب مفتوح وتم قفله' : 'اكتب الملاحظة إن وجدت'}">${esc(ex?.note || '')}</textarea></div>
@@ -735,7 +754,9 @@ function openCheck(pid) {
   <button class="btn" data-act="ck-save">تأكيد التشييك</button>`);
 }
 async function saveCheck() {
-  const sh = myShift(); const r = sh && curRound(sh); const c = S.ck; if (!r || !c) return;
+  const sh = myShift(); const r = sh && curRound(sh); const c = S.ck; if (!sh || !c) return;
+  if (c.cl) return saveClosing(sh, c);
+  if (!r) return;
   const note = $('#ckNote').value.trim();
   if (c.uploading) { toast('انتظر رفع الصورة'); return }
   if (!c.ok && !c.photo) { toast('أرفق صورة للمشكلة'); return }
@@ -752,6 +773,20 @@ async function saveCheck() {
       const st = Date.now() <= r.startAt + sh.minutes * 60000 ? 'completed' : 'late';
       await W(() => updateDoc(ref, { rounds: sh.rounds.map(x => x.n === r.n ? { ...x, endAt: Date.now(), status: st } : x) }), st === 'completed' ? 'الجولة ' + r.n + ' مكتملة' : 'الجولة ' + r.n + ' مكتملة بتأخير');
     }
+  } catch (e) { }
+  render();
+}
+async function saveClosing(sh, c) {
+  const note = $('#ckNote').value.trim();
+  if (c.uploading) { toast('انتظر رفع الصورة'); return }
+  if (!c.ok && !c.photo) { toast('أرفق صورة للمشكلة'); return }
+  const mkInc = !c.ok && $('#ckInc')?.checked; const dept = $('#ckDept')?.value || '';
+  const p = clItems(sh).find(x => x.id === c.pid);
+  const rec = { at: Date.now(), ok: c.ok, note, photo: c.photo || null, by: S.me };
+  S.sheetOpen = false; $('#sheet').hidden = true; S.ck = null;
+  try {
+    await W(() => updateDoc(doc(db, 'shifts', sh.id), { ['closing.' + c.pid]: rec }));
+    if (mkInc) await W(() => addDoc(collection(db, 'incidents'), { shiftId: sh.id, date: sh.date, type: sh.type, staff: S.me, at: rec.at, desc: note || ('ملاحظة في ' + p.area), location: p.area + ' – ' + p.name, villa: '', dept, status: 'Open', actions: '', photos: c.photo ? [c.photo] : [], afterPhotos: [] }));
   } catch (e) { }
   render();
 }
@@ -842,6 +877,7 @@ async function startShift() {
   const type = S.pickType; const t = S.cfg.shiftTypes[type]; const now = Date.now();
   const eq = (S.cfg.equipment || []).filter((e, i) => S.equip[i]);
   const d = { staff: S.me, staffUid: S.user.uid, type, typeLabel: t.name, hours: t.hours, role: S.pickRole, date: shiftDate(type, now), startAt: now, endAt: null, roundsRequired: S.pickRole === 'cr' ? 0 : t.rounds, minutes: t.minutes, zones: S.pickRole === 'cr' ? [] : zonesFor(type).map(z => ({ id: z.id, name: z.name, kind: z.kind, points: z.points })), rounds: [], checks: {}, equipIn: eq, equipOut: false, cr: { code: 'none', log: [], lobby: {} } };
+  if (type === 'night' && S.pickRole === 'patrol') { d.closingList = S.cfg.closing || CLOSING; d.closing = {} }
   S.startStep = 'type'; S.equip = {};
   try { await W(() => addDoc(collection(db, 'shifts'), d), 'بدأ الشفت') } catch (e) { }
 }
@@ -880,6 +916,7 @@ const A = {
   pt: b => openCheck(b.dataset.v),
   ck: b => { if (!S.ck) return; S.ck.ok = b.dataset.v === '1'; document.querySelectorAll('.choice [data-act=ck]').forEach(x => x.classList.toggle('on', x === b)); $('#ckIncBox').hidden = S.ck.ok; if (!S.ck.ok) $('#ckInc').checked = true },
   'ck-save': () => saveCheck(),
+  cl: b => openCheck(b.dataset.v, true),
   'end-round': () => { const sh = myShift(); const r = sh && curRound(sh); if (!r) return; const left = pts(sh).length - doneIn(sh, r.n); confirmSheet('إنهاء الجولة ' + r.n + '؟', left ? `باقي ${left} نقطة، وبتنسجل الجولة غير مكتملة.` : 'كل النقاط مكتملة.', 'end-round-ok', 'إنهاء الجولة') },
   'end-round-ok': () => endRound(),
   'end-shift': () => { const sh = myShift(); if (!sh) return; const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); confirmSheet('إنهاء الشفت؟', sh.role === 'cr' ? 'غرفة التحكم' : `الجولات المنفذة ${n} من ${sh.roundsRequired}.${curRound(sh) ? ' الجولة الجارية بتنتهي.' : ''}`, 'end-shift-ok', 'إنهاء الشفت', `<div class="field"><label for="esHo">بنود تسليم للشفت الجاي (بند بكل سطر، اختياري)</label><textarea id="esHo"></textarea></div><label class="check"><input type="checkbox" id="esEq" checked> سلّمت العهدة كاملة</label>`) },
