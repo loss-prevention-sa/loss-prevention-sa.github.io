@@ -189,7 +189,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '31';
+const APP_V = '32';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -507,6 +507,7 @@ function chatMsgs(c) {
   return L.map(m => {
     const d = fDay(dayStr(new Date(m.at))); const sep = d !== last ? `<div class="cday">${esc(d)}</div>` : ''; last = d;
     const me = m.uid === S.user?.uid;
+    if (m.kind === 'report') { const T = S.cfg.shiftTypes?.[m.type] || {}; return sep + `<div class="msg posts"><b>Shift report ready · ${tm(m.at)}</b><span>${esc(T.name || m.type)} · ${esc(fDayE(m.date))}</span><button class="btn" style="min-height:44px" data-act="rep-open" data-d="${esc(m.date)}" data-t="${esc(m.type)}">View & send report</button></div>` }
     if (m.kind === 'posts') return sep + `<div class="msg posts"><b>Post rotation · ${tm(m.at)} · by ${me ? 'You' : esc(m.by)}</b>${(m.posts || []).map(p => `<div class="prow"><span>${esc(p.name)}</span><span class="pill">${esc(p.post)}</span></div>`).join('')}</div>`;
     return sep + `<div class="msg${me ? ' me' : ''}"><b>${me ? 'You' : esc(m.by)}${m.role ? ' · ' + esc(m.role) : ''} · ${tm(m.at)}</b>${m.text ? `<span>${esc(m.text)}</span>` : ''}${m.photo ? imgTag(m.photo, 'cimg') : ''}</div>`;
   }).join('');
@@ -1066,7 +1067,20 @@ async function endShift() {
   try {
     if (text) for (const l of lines(text)) await addDoc(collection(db, 'handovers'), { text: l, by: S.me, at: Date.now(), shiftId: sh.id, date: sh.date, type: sh.type, status: 'open' });
     await W(() => updateDoc(doc(db, 'shifts', sh.id), d), 'Shift ended – thank you');
+    const others = S.shifts.filter(x => x.id !== sh.id && x.type === sh.type && x.date === sh.date && !x.endAt);
+    if (!others.length) {
+      await addDoc(collection(db, 'chat'), { ch: sh.type === 'between' ? 'am' : sh.type, kind: 'report', date: sh.date, type: sh.type, text: 'Shift report', photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() });
+      openReport(sh.date, sh.type);
+    }
   } catch (e) { }
+}
+function openReport(date, type) {
+  S.supDate = date; S.supType = type; const txt = reportText(buildReport(date, type)); const T = S.cfg.shiftTypes?.[type] || {};
+  const subj = 'Security Report – ' + fDayE(date) + ' – ' + (T.name || type);
+  openSheet(`${head2('Shift report')}<span class="mute">You’re the last to end the shift, so here is the full team report. Email it to Mr. Turki and Mr. Mohammed, and copy it to the Teams chat.</span>
+  <div class="report" id="repText" style="max-height:45vh;overflow:auto">${esc(txt)}</div>
+  <div class="grid2"><button class="btn gold" data-act="rep-copy" data-d="${esc(date)}" data-t="${esc(type)}">Copy (for Teams)</button><a class="btn" href="mailto:?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(txt)}">Email</a></div>
+  <div class="grid2"><a class="btn2" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">WhatsApp</a><button class="btn2" data-act="pdf">${IC.dl} PDF</button></div>`);
 }
 
 /* ================= events ================= */
@@ -1137,6 +1151,8 @@ const A = {
   'set-save': () => { const c = readSettings(); c.updatedAt = Date.now(); closeSheet(); W(() => setDoc(doc(db, 'config', 'main'), c), 'Settings saved').catch(() => { }) },
   copy: async () => { const t = reportText(buildReport()); try { await navigator.clipboard.writeText(t); toast('Copied') } catch (e) { const r = document.createRange(); r.selectNodeContents($('#repText')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Select the text and copy it') } },
   pdf: b => makePdf(b),
+  'rep-open': b => openReport(b.dataset.d, b.dataset.t),
+  'rep-copy': async b => { const t = reportText(buildReport(b.dataset.d, b.dataset.t)); try { await navigator.clipboard.writeText(t); toast('Copied') } catch (e) { const r = document.createRange(); r.selectNodeContents($('#repText')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Select the text and copy it') } },
   'emp-add': () => { const n = $('#empName').value.trim(), id = $('#empId').value.trim(); if (!n) { toast('Enter the name'); return } if (!/^\d{2,12}$/.test(id)) { toast('Enter employee ID'); return } if (S.employees.some(e => e.id === id)) { toast('This ID is already registered'); return } W(() => setDoc(doc(db, 'employees', id), { name: n, at: Date.now(), by: S.me }), 'Added ' + n).catch(() => { }) },
   'emp-del': b => W(() => deleteDoc(doc(db, 'employees', b.dataset.v)), 'Deleted').catch(() => { }),
   'kick-uid': b => W(() => updateDoc(doc(db, 'members', b.dataset.v), { active: false, kickedAt: Date.now(), kickedBy: S.me }), 'Removed').catch(() => { }),
