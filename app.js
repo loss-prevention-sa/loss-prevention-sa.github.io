@@ -187,7 +187,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '23';
+const APP_V = '24';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -370,13 +370,15 @@ function vStart() {
   ${S.pickRole === 'patrol' ? `<div class="grid3"><div class="stat"><b>${t.rounds || 0}</b><span>جولات</span></div><div class="stat"><b>${np}</b><span>نقطة بالجولة</span></div><div class="stat"><b>${t.minutes || 0}</b><span>دقيقة للجولة</span></div></div>` : ''}
   <button class="btn" data-act="next-start">التالي</button></div>`;
 }
+const eqTaker = (type, date) => S.shifts.filter(x => x.type === type && x.date === date && x.eqTaker).sort((a, b) => a.startAt - b.startAt)[0];
 function vHandoverIn() {
-  const H = openHandovers(); const eq = S.cfg.equipment || [];
+  const H = openHandovers(); const tk = eqTaker(S.pickType, shiftDate(S.pickType, Date.now())); const eq = tk ? [] : (S.cfg.equipment || []);
   return `<div class="wrap">
-  <div class="hero"><span class="sub">${esc(S.cfg.shiftTypes[S.pickType]?.name || '')} · ${S.pickRole === 'cr' ? 'غرفة التحكم' : 'دوريات'}</span><b style="font-size:22px">استلام الشفت</b></div>
+  <div class="hero"><span class="sub">${esc(S.cfg.shiftTypes[S.pickType]?.name || '')} · ${S.pickBetween ? 'Between' : ''}</span><b style="font-size:22px">استلام الشفت</b></div>
   <div class="row"><h2 style="font-size:16px">بنود التسليم المفتوحة</h2>${H.length ? `<span class="pill bad">${H.length} مفتوحة</span>` : '<span class="pill ok">لا يوجد</span>'}</div>
   ${H.map(hoCard).join('')}
-  ${eq.length ? `<h2 style="font-size:16px">استلام العهدة</h2><div class="grid2">${eq.map((e, i) => `<label class="check card" style="padding:8px 12px;flex-direction:row"><input type="checkbox" data-eq="${i}" ${S.equip[i] ? 'checked' : ''}> ${esc(e)}</label>`).join('')}</div>` : ''}
+  ${tk ? `<div class="note">العهدة استلمها ${esc(tk.staff)} الساعة ${tm(tk.startAt)}</div>` : ''}
+  ${eq.length ? `<h2 style="font-size:16px">استلام العهدة</h2><span class="mute">أنت أول واحد في الشفت، فاستلام العهدة عليك</span><div class="grid2">${eq.map((e, i) => `<label class="check card" style="padding:8px 12px;flex-direction:row"><input type="checkbox" data-eq="${i}" ${S.equip[i] ? 'checked' : ''}> ${esc(e)}</label>`).join('')}</div>` : ''}
   <div class="row" style="flex-wrap:nowrap"><button class="btn2" style="flex:1" data-act="back-start">رجوع</button><button class="btn" style="flex:2" data-act="start">${IC.play} استلمت · ابدأ الشفت</button></div></div>`;
 }
 const hoCard = h => `<div class="card" style="gap:8px"><b style="font-size:15px">${esc(h.text)}</b><span class="mute" style="font-size:12px">${esc(h.by)} · ${esc(S.cfg?.shiftTypes?.[h.type]?.label || '')} · ${tm(h.at)} · ${esc(h.date ? fDay(h.date) : '')}</span>${h.status === 'open' ? `<button class="btn2" data-act="ho-close" data-v="${esc(h.id)}" style="background:var(--okBg);color:var(--okInk);border-color:var(--okBg)">تم الحل</button>` : `<span class="mute" style="font-size:12px">تم الحل: ${esc(h.closedBy || '')} · ${tm(h.closedAt)}</span>`}</div>`;
@@ -790,7 +792,6 @@ function buildReport(date = S.supDate, type = S.supType) {
   if (!hov.length) L('No new handover items.');
   for (const h of hov) L('• ' + h.text + (h.status === 'closed' ? ' (resolved)' : ''));
   const stillOpen = openHandovers().filter(h => !hov.includes(h)); for (const h of stillOpen) L('• (open from earlier) ' + h.text);
-  const eqAll = G.length && G.every(s => s.equipOut); if (eqAll && (S.cfg.equipment || []).length) L((S.cfg.equipment || []).join(', ') + ' were handed over properly.');
   return out;
 }
 const reportText = r => r.map(x => x.t).join('\n');
@@ -1019,9 +1020,11 @@ async function startShift() {
   if (myShift()) return;
   const type = S.pickType; const t = S.cfg.shiftTypes[type]; const now = Date.now();
   const eq = (S.cfg.equipment || []).filter((e, i) => S.equip[i]);
+  const tk0 = eqTaker(type, shiftDate(type, now));
   const d = { staff: S.me, staffUid: S.user.uid, type, typeLabel: t.name, hours: t.hours, role: S.pickRole, date: shiftDate(type, now), startAt: now, endAt: null, roundsRequired: S.pickRole === 'cr' ? 0 : t.rounds, minutes: t.minutes, zones: S.pickRole === 'cr' ? [] : zonesFor(type).map(z => ({ id: z.id, name: z.name, kind: z.kind, points: z.points })), rounds: [], checks: {}, equipIn: eq, equipOut: false, cr: { code: 'none', log: [], lobby: {} } };
   if (type !== 'night' && S.pickBetween) { d.between = true; d.hours = '12:00 PM – 08:00 PM' }
   S.pickBetween = false;
+  if (tk0) d.equipIn = []; else d.eqTaker = true;
   if (S.pickRole === 'patrol') { d.closingList = S.cfg.closing || CLOSING; d.closing = {} }
   S.startStep = 'type'; S.equip = {};
   try { await W(() => addDoc(collection(db, 'shifts'), d), 'بدأ الشفت') } catch (e) { }
@@ -1032,7 +1035,7 @@ function confirmSheet(title, body, act, label, extra = '') { openSheet(`<h2 styl
 async function endRound() { const sh = myShift(); closeSheet(); if (!sh) return; const rows = endRoundRows(sh); if (!rows) return; try { await W(() => updateDoc(doc(db, 'shifts', sh.id), { rounds: rows })) } catch (e) { } }
 async function endShift() {
   const sh = myShift(); if (!sh) return;
-  const text = $('#esHo')?.value.trim(); const eqOut = !!$('#esEq')?.checked;
+  const text = $('#esHo')?.value.trim(); const eqOut = sh.eqTaker ? !!$('#esEq')?.checked : null;
   closeSheet();
   const rows = endRoundRows(sh); const d = { endAt: Date.now(), equipOut: eqOut }; if (rows) d.rounds = rows;
   try {
@@ -1082,7 +1085,7 @@ const A = {
   'end-round': () => { const sh = myShift(); const r = sh && curRound(sh); if (!r) return; const left = pts(sh).length - doneIn(sh, r.n); confirmSheet('إنهاء الجولة ' + r.n + '؟', left ? `باقي ${left} نقطة، وبتنسجل الجولة غير مكتملة.` : 'كل النقاط مكتملة.', 'end-round-ok', 'إنهاء الجولة') },
   'end-round-ok': () => endRound(),
   'end-shift': () => { const sh = myShift(); if (!sh) return; const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
-    confirmSheet('إنهاء الشفت؟', sh.role === 'cr' ? 'غرفة التحكم' : `الجولات المنفذة ${n} من ${sh.roundsRequired}.${curRound(sh) ? ' الجولة الجارية بتنتهي.' : ''}${clLeft ? ' باقي ' + clLeft + ' بند في تشييك الإغلاق ما انشيكت.' : ''}`, 'end-shift-ok', 'إنهاء الشفت', `<div class="field"><label for="esHo">بنود تسليم للشفت الجاي (بند بكل سطر، اختياري)</label><textarea id="esHo"></textarea></div><label class="check"><input type="checkbox" id="esEq" checked> سلّمت العهدة كاملة</label>`) },
+    confirmSheet('إنهاء الشفت؟', sh.role === 'cr' ? 'غرفة التحكم' : `الجولات المنفذة ${n} من ${sh.roundsRequired}.${curRound(sh) ? ' الجولة الجارية بتنتهي.' : ''}${clLeft ? ' باقي ' + clLeft + ' بند في تشييك الإغلاق ما انشيكت.' : ''}`, 'end-shift-ok', 'إنهاء الشفت', `<div class="field"><label for="esHo">بنود تسليم للشفت الجاي (بند بكل سطر، اختياري)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> سلّمت العهدة كاملة</label>' : ''}`) },
   'end-shift-ok': () => endShift(),
   'new-inc': () => { if (S.cfg) incForm() }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
   'new-task': () => { if (S.cfg) taskForm() }, 'task-save': () => saveTask(), task: b => taskDetail(b.dataset.v), 'task-upd': () => updTask(), taskf: b => { S.taskF = b.dataset.v; render() },
