@@ -189,7 +189,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '35';
+const APP_V = '36';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -430,7 +430,8 @@ function vRound(sh) {
 }
 function vClosing(sh) {
   const L = sh.closingList; const full = L.filter(a => clAreaDone(sh, a) === a.items.length).length;
-  let h = `<div class="hero" style="margin-top:6px"><span class="sub">After making sure all restaurants and facilities are closed</span><div class="row" style="align-items:flex-end"><b style="font-size:20px">Closing checklist</b><b style="font-size:22px">${full} / ${L.length}</b></div><div class="bar"><i style="width:${Math.round(full / L.length * 100)}%"></i></div><span class="sub">Once per shift · areas completed</span></div><div class="list">`;
+  if (!S.clOpen) return `<button class="item" data-act="cl-toggle"><span class="tx"><b>Closing checklist</b><span class="mute">After restaurants and facilities close · tap to open</span></span><span class="pill ${full === L.length ? 'ok' : full ? 'warn' : 'mute'}">${full} / ${L.length}</span></button>`;
+  let h = `<button class="btn2" data-act="cl-toggle">Hide closing checklist</button>`; h += `<div class="hero" style="margin-top:6px"><span class="sub">After making sure all restaurants and facilities are closed</span><div class="row" style="align-items:flex-end"><b style="font-size:20px">Closing checklist</b><b style="font-size:22px">${full} / ${L.length}</b></div><div class="bar"><i style="width:${Math.round(full / L.length * 100)}%"></i></div><span class="sub">Once per shift · areas completed</span></div><div class="list">`;
   h += L.map(a => {
     const d = clAreaDone(sh, a), n = a.items.length; const bad = a.items.some(i => sh.closing?.[i.id]?.ok === false);
     const cls = d === n ? 'ok' : d ? 'warn' : 'mute'; const open = S.openZ === a.id;
@@ -1109,6 +1110,7 @@ const A = {
   ck: b => { if (!S.ck) return; S.ck.ok = b.dataset.v === '1'; document.querySelectorAll('.choice [data-act=ck]').forEach(x => x.classList.toggle('on', x === b)); $('#ckIncBox').hidden = S.ck.ok; if (!S.ck.ok) $('#ckInc').checked = true },
   'ck-save': () => saveCheck(),
   cl: b => openCheck(b.dataset.v, true),
+  'cl-toggle': () => { S.clOpen = !S.clOpen; render() },
   'cl-ok': b => clOk(b.dataset.v),
   'chat-ch': b => { S.chatDraft = $('#chatIn')?.value || ''; S.chatCh = b.dataset.v; render(); chatScroll() },
   'chat-send': () => chatSend(),
