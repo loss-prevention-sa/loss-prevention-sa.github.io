@@ -187,7 +187,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '28';
+const APP_V = '29';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
