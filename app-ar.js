@@ -111,7 +111,7 @@ const key = (n, id) => 'r' + n + '_' + id;
 const doneIn = (sh, n, checks) => pts(sh).filter(p => (checks || sh.checks || {})[key(n, p.id)]).length;
 const curRound = sh => { const r = (sh.rounds || []).at(-1); return r && r.status === 'active' ? r : null };
 const rStat = (sh, r) => r.status === 'active' ? (Date.now() > r.startAt + sh.minutes * 60000 ? 'overdue' : 'active') : r.status;
-const isStale = s => { const e = shiftEnd(s); return !s.endAt && e && Date.now() > e + 3 * 3600000 };
+const isStale = s => { const e = shiftEnd(s); return !s.endAt && e && Date.now() > e + (s.between ? 0 : 3 * 3600000) };
 const myShift = () => S.shifts.find(s => s.staffUid === S.user?.uid && !s.endAt && !isStale(s));
 const OLD_NIGHT = ['rest', 'spa', 'loading'];
 const zonesFor = type => (S.cfg?.zones || []).filter(z => !OLD_NIGHT.includes(z.id) && (z.kind !== 'night' || type === 'night'));
@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '39';
+const APP_V = '40';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -387,6 +387,12 @@ function vHandoverIn() {
 }
 const hoCard = h => `<div class="card" style="gap:8px"><b style="font-size:15px">${esc(h.text)}</b><span class="mute" style="font-size:12px">${esc(h.by)} · ${esc(S.cfg?.shiftTypes?.[h.type]?.label || '')} · ${tm(h.at)} · ${esc(h.date ? fDay(h.date) : '')}</span>${h.status === 'open' ? `<button class="btn2" data-act="ho-close" data-v="${esc(h.id)}" style="background:var(--okBg);color:var(--okInk);border-color:var(--okBg)">تم الحل</button>` : `<span class="mute" style="font-size:12px">تم الحل: ${esc(h.closedBy || '')} · ${tm(h.closedAt)}</span>`}</div>`;
 
+const EARLY = 15 * 60000;
+function endBtn(sh) {
+  if (sh.between) return `<div class="note" style="margin:0">دوام Between ينقفل لحاله الساعة 8 المساء</div>`;
+  const e = shiftEnd(sh); const ok = !e || Date.now() >= e - EARLY;
+  return `<button class="btn2" data-act="end-shift"${ok ? '' : ' style="opacity:.55"'}>إنهاء الشفت${ok ? '' : ' · ' + tm(e - EARLY)}</button>`;
+}
 function shiftEnd(sh) {
   const p = String(sh.hours || '').split(/[–-]/).pop().trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i); if (!p) return null;
   let h = +p[1] % 12; if ((p[3] || '').toUpperCase() === 'PM') h += 12;
@@ -427,7 +433,7 @@ function vRound(sh) {
     h += `<button class="btn2 btn-bad" data-act="new-inc">+ ملاحظة / مشكلة</button>`;
   }
   if (sh.closingList) h += vClosing(sh);
-  h += `<div class="grid2"><button class="btn2" data-act="new-ho">+ بند تسليم</button><button class="btn2" data-act="end-shift">إنهاء الشفت</button></div></div>`;
+  h += `<div class="grid2"><button class="btn2" data-act="new-ho">+ بند تسليم</button>${endBtn(sh)}</div></div>`;
   return h;
 }
 function vClosing(sh) {
@@ -580,7 +586,7 @@ function vCR(sh) {
   <div class="grid3">${[['occ', 'الإشغال %'], ['rooms', 'الغرف'], ['inh', 'النزلاء'], ['arr', 'الوصول'], ['dep', 'المغادرة']].map(([k, l]) => `<div class="field"><label for="lb-${k}" style="font-size:12px">${l}</label><input id="lb-${k}" inputmode="decimal" value="${esc(lb[k] ?? '')}"></div>`).join('')}</div>
   <button class="btn2" data-act="crlobby">حفظ أرقام اللوبي</button>
   <div class="grid2"><button class="btn2 btn-bad" data-act="new-inc">+ ملاحظة</button><button class="btn2" data-act="new-ho">+ بند تسليم</button></div>
-  <button class="btn2" data-act="end-shift">إنهاء الشفت</button></div>`;
+  ${endBtn(sh)}</div>`;
 }
 
 /* ---------- incidents & tasks ---------- */
@@ -609,7 +615,7 @@ function vTask() {
 
 /* ---------- supervisor ---------- */
 function group(date = S.supDate, type = S.supType) {
-  const G = S.shifts.filter(s => s.date === date && s.type === type).sort((a, b) => a.startAt - b.startAt);
+  const G = S.shifts.filter(s => s.date === date && (s.type === type || (s.between && (type === 'am' || type === 'pm')))).sort((a, b) => a.startAt - b.startAt);
   const ids = new Set(G.map(s => s.id));
   const inc = S.incidents.filter(i => ids.has(i.shiftId));
   const tsk = S.tasks.filter(t => ids.has(t.shiftId));
@@ -1074,7 +1080,7 @@ async function endShift() {
   try {
     if (text) for (const l of lines(text)) await addDoc(collection(db, 'handovers'), { text: l, by: S.me, at: Date.now(), shiftId: sh.id, date: sh.date, type: sh.type, status: 'open' });
     await W(() => updateDoc(doc(db, 'shifts', sh.id), d), 'انتهى الشفت – يعطيك العافية');
-    const others = S.shifts.filter(x => x.id !== sh.id && x.type === sh.type && x.date === sh.date && !x.endAt && !isStale(x));
+    const others = S.shifts.filter(x => x.id !== sh.id && x.type === sh.type && x.date === sh.date && !x.endAt && !x.between && !isStale(x));
     if (!others.length) {
       await addDoc(collection(db, 'chat'), { ch: sh.type === 'between' ? 'am' : sh.type, kind: 'report', date: sh.date, type: sh.type, text: 'Shift report', photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() });
     }
@@ -1132,7 +1138,7 @@ const A = {
   'pr-close': () => { const el = $('#printArea'); if (el) { el.hidden = true; el.innerHTML = '' } document.body.classList.remove('printing') },
   'end-round': () => { const sh = myShift(); const r = sh && curRound(sh); if (!r) return; const left = pts(sh).length - doneIn(sh, r.n); confirmSheet('إنهاء الجولة ' + r.n + '؟', left ? `باقي ${left} نقطة، وبتنسجل الجولة غير مكتملة.` : 'كل النقاط مكتملة.', 'end-round-ok', 'إنهاء الجولة') },
   'end-round-ok': () => endRound(),
-  'end-shift': () => { const sh = myShift(); if (!sh) return; const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
+  'end-shift': () => { const sh = myShift(); if (!sh) return; if (sh.between) { toast('دوام Between ينقفل لحاله'); return } { const e = shiftEnd(sh); if (e && Date.now() < e - EARLY) { toast('ما تقدر تنهي الشفت قبل الساعة ' + tm(e - EARLY)); return } } const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
     confirmSheet('إنهاء الشفت؟', sh.role === 'cr' ? 'غرفة التحكم' : `الجولات المنفذة ${n} من ${sh.roundsRequired}.${curRound(sh) ? ' الجولة الجارية بتنتهي.' : ''}${clLeft ? ' باقي ' + clLeft + ' بند في تشييك الإغلاق ما انشيكت.' : ''}`, 'end-shift-ok', 'إنهاء الشفت', `<div class="field"><label for="esHo">بنود تسليم للشفت الجاي (بند بكل سطر، اختياري)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> سلّمت العهدة كاملة</label>' : ''}`) },
   'end-shift-ok': () => endShift(),
   'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => { S.form.cat = b.dataset.v; document.querySelectorAll('#catChips .chip').forEach(x => x.classList.toggle('on', x === b)); const inj = b.dataset.v === 'injury'; $('#injBox').hidden = !inj; $('#lostBox').hidden = b.dataset.v !== 'lost'; $('#villaBox').hidden = inj; $('#fLoc').placeholder = inj ? 'وين صارت الإصابة' : ''; const tk = b.dataset.v === 'task'; $('#taskBox').hidden = !tk; $('#actBox').hidden = tk; $('#deptBox').hidden = inj || tk; $('#fDescL').textContent = tk ? 'وش سويت (اختياري)' : inj ? 'وش صار (وصف الإصابة)' : b.dataset.v === 'lost' ? 'وش الغرض اللي انلقى' : 'وصف المشكلة' }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
