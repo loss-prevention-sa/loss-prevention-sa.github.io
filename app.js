@@ -136,7 +136,7 @@ function hydrate(root = document) {
 async function photoData(id) { if (photoCache.has(id)) return photoCache.get(id); try { const s = await getDoc(doc(db, 'photos', id)); if (s.exists()) { photoCache.set(id, s.data().data); return s.data().data } } catch (e) { } return null }
 
 /* ================= TOTP-style code (every 5 s) ================= */
-const STEP = 5000;
+const STEP = 10000;
 let hmacKey = null, hmacFor = null;
 async function getKey() {
   const k = S.secret?.k; if (!k) return null;
@@ -163,7 +163,7 @@ async function processRequests() {
     if (r.status !== 'pending' || processing.has(r.id + r.at)) continue;
     processing.add(r.id + r.at);
     const nowStep = Math.floor(Date.now() / STEP);
-    const valid = []; for (let s = nowStep - 4; s <= nowStep; s++) valid.push(await codeAt(s));
+    const valid = []; for (let s = nowStep - 2; s <= nowStep; s++) valid.push(await codeAt(s));
     const staff = (S.cfg?.staff || []).find(n => norm(n) === norm(r.name));
     const blocked = staff && S.blocked.some(b => b.id === norm(staff));
     const okCode = valid.includes(r.code);
@@ -267,7 +267,7 @@ function vLogin() {
   ${S.loginMsg ? `<div class="note">${esc(S.loginMsg)}</div>` : ''}
   <div class="field"><label for="lgName">اسم المستخدم</label><input id="lgName" dir="ltr" autocomplete="username" autocapitalize="words" value="${esc(LS.get('lp_name') || '')}"></div>
   <div class="field"><label for="lgD0">رمز الدخول</label><div class="digits">${[0, 1, 2, 3, 4, 5].map(i => `<input id="lgD${i}" inputmode="numeric" maxlength="1" aria-label="رقم ${i + 1}" data-dg="${i}" autocomplete="one-time-code">`).join('')}</div></div>
-  <span class="mute">اطلب الرمز من المسؤول. يتغير كل 5 ثواني، فاكتبه على طول.</span>
+  <span class="mute">اطلب الرمز من المسؤول. يتغير كل 10 ثواني، فاكتبه على طول.</span>
   ${waiting ? `<div class="note">${slow ? 'ما وصل رد… تأكد إن المسؤول فاتح صفحة الرمز، وحاول مرة ثانية.' : 'جاري التحقق…'}</div>` : ''}
   <div style="flex:1"></div>
   <button class="btn" data-act="login" ${S.loginBusy && !slow ? 'disabled' : ''}>دخول</button>
@@ -566,7 +566,7 @@ async function kick(name) {
 /* ---------- code screen ---------- */
 function vCode() {
   return `<div class="wrap"><div class="row"><div style="display:flex;flex-direction:column"><span class="mute">للمسؤولين فقط</span><h1 style="font-size:22px">رمز دخول الموظفين</h1></div></div>
-  <div class="codebox"><span class="code" id="codeNow">${S.secret?.k ? '••• •••' : 'جاري التجهيز'}</span><div class="bar" style="width:100%"><i id="codeBar" style="width:100%"></i></div><span style="color:#CFC3AE;font-size:14px" id="codeLeft">يتغير كل 5 ثواني</span></div>
+  <div class="codebox"><span class="code" id="codeNow">${S.secret?.k ? '••• •••' : 'جاري التجهيز'}</span><div class="bar" style="width:100%"><i id="codeBar" style="width:100%"></i></div><span style="color:#CFC3AE;font-size:14px" id="codeLeft">يتغير كل 10 ثواني</span></div>
   <span class="mute">اعرض الرمز للموظف وهو جنبك، وخل هذي الصفحة مفتوحة لين يدخل. الموظف يكتب اسمه مثل ما هو في قائمة الموظفين.</span>
   <h2 style="font-size:16px">آخر عمليات الدخول</h2>
   <div class="list">${S.loginLog.length ? S.loginLog.map(l => `<div class="item"><span class="tx"><b>${esc(l.name)}</b><span class="mute">${tm(l.at)} · ${esc(l.why)}</span></span>${l.status === 'approved' ? '<span class="pill ok">تم الدخول</span>' : '<span class="pill bad">مرفوض</span>'}</div>`).join('') : '<div class="empty">لا يوجد بعد</div>'}</div></div>`;
