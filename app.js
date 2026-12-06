@@ -184,7 +184,15 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
+const APP_V = '7';
+async function checkVersion() {
+  try {
+    const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
+    if (v && v !== APP_V) { const k = 'lp_reload_' + v; if (!sessionStorage.getItem(k)) { sessionStorage.setItem(k, '1'); location.replace(location.pathname + '?v=' + v) } }
+  } catch (e) { }
+}
 async function boot() {
+  checkVersion(); setInterval(checkVersion, 5 * 60000);
   let cfg;
   try { cfg = await loadConfig() } catch (e) { $('#root').innerHTML = `<div class="wrap"><div class="card"><b>الموقع لسه ما تجهز</b><span class="mute">ملف إعدادات قاعدة البيانات ناقص.</span></div></div>`; return }
   fbCfg = cfg; app = initializeApp(cfg);
