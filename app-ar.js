@@ -189,7 +189,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '33';
+const APP_V = '34';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -966,7 +966,6 @@ function incForm() {
    <div class="field"><label for="iOth">حضر من الأقسام الثانية</label><input id="iOth" placeholder="مثال: Eng – Ahmed, Veshnu"></div></div>
   <div class="field" id="deptBox"><label for="fDept">القسم المُبلَّغ</label><select id="fDept">${(S.cfg.depts || []).map(d => `<option>${esc(d)}</option>`).join('')}</select></div>
   ${photoField('form', [], 'الصور')}
-  <span class="lbl">الحالة</span><div class="chips" id="stChips">${['Open', 'In Progress', 'Closed'].map(s => `<button class="chip ${s === 'Open' ? 'on' : ''}" data-act="fst" data-v="${s}">${s}</button>`).join('')}</div>
   <div class="field"><label for="fAct">الإجراءات المتخذة (إجراء بكل سطر)</label><textarea id="fAct"></textarea></div>
   <span class="mute">المُرسِل: ${esc(S.me)} · ${tm(Date.now())}</span>
   <button class="btn" data-act="inc-save">إرسال</button>`);
