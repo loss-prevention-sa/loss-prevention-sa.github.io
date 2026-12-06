@@ -184,7 +184,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '8';
+const APP_V = '9';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -461,7 +461,7 @@ function supFilters() {
 }
 function vSup() {
   if (!S.cfg) return cfgMissing();
-  const tabs = S.isMgr ? [['mgmt', 'الملخص'], ['issues', 'المشاكل'], ['assign', 'تكليف المهام'], ['board', 'لوحة الشفت'], ['report', 'التقرير'], ['arch', 'الأرشيف'], ['perf', 'الأداء'], ['staff', 'الموظفين'], ['settings', 'الإعدادات']] : [['board', 'لوحة الشفت'], ['report', 'التقرير'], ['arch', 'الأرشيف']];
+  const tabs = S.isMgr ? [['mgmt', 'الملخص'], ['issues', 'المشاكل'], ['assign', 'تكليف المهام'], ['board', 'لوحة الشفت'], ['report', 'التقرير'], ['arch', 'الأرشيف'], ['staff', 'الموظفين'], ['settings', 'الإعدادات']] : [['board', 'لوحة الشفت'], ['report', 'التقرير'], ['arch', 'الأرشيف']];
   if (!tabs.some(t => t[0] === S.sup)) S.sup = tabs[0][0];
   const head = `<div class="subtabs">${tabs.map(([k, l]) => `<button class="chip ${S.sup === k ? 'on' : ''}" data-act="sup" data-v="${k}">${l}</button>`).join('')}</div>`;
   const V = { assign: vAssign, mgmt: vMgmt, issues: vIssues, board: vBoard, report: vReport, arch: vArch, perf: vPerf, staff: vStaff, settings: vSettingsHint };
