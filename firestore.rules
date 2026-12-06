@@ -25,7 +25,9 @@ service cloud.firestore {
 
     match /admins/{aid} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == aid);
-      allow write: if isSuper();
+      allow write: if isSuper()
+        && (aid != 'WB18MDKFzxR8VKsVutVHmWQIQyQ2' || request.auth.uid == 'WB18MDKFzxR8VKsVutVHmWQIQyQ2' || isOwner())
+        && (request.resource == null || request.resource.data.get('role', '') != 'owner' || aid == 'WB18MDKFzxR8VKsVutVHmWQIQyQ2' || request.auth.uid == 'WB18MDKFzxR8VKsVutVHmWQIQyQ2' || isOwner());
     }
     match /secret/{d} { allow read, write: if isMgr(); }
     match /blocked/{n} { allow read, write: if isMgr(); }

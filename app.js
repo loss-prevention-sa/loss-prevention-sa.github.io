@@ -78,6 +78,7 @@ const DEFAULT_CFG = {
 
 /* ================= firebase ================= */
 let app, auth, db, fbCfg;
+const OWNER_UID = 'WB18MDKFzxR8VKsVutVHmWQIQyQ2';
 const ADMIN_DOMAIN = '@admins.loss-prevention-sa.github.io';
 const idEmail = id => String(id).trim() + ADMIN_DOMAIN;
 async function loadConfig() {
@@ -184,7 +185,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '10';
+const APP_V = '11';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -671,7 +672,7 @@ async function makePdf(btn) {
 
 /* ---------- staff & admins ---------- */
 function vStaff() {
-  const owner = S.isSuper; const isOwnerRole = S.role === 'owner';
+  const owner = S.isSuper; const isOwnerRole = S.role === 'owner'; const isMe0 = S.user?.uid === OWNER_UID;
   const empRow = e => { const ms = S.members.filter(m => m.empId === e.id); const act = ms.filter(m => m.active); const blk = S.blocked.some(b => b.id === e.id); return `<div class="item" style="flex-wrap:wrap"><span class="badge mute">${esc((e.name || '?').slice(0, 1))}</span><span class="tx"><b>${esc(e.name)}</b><span class="mute"><span dir="ltr">ID ${esc(e.id)}</span> · ${blk ? 'مطرود' : act.length ? 'دخل ' + tm(act[0].joinedAt) + ' ' + fD.format(new Date(act[0].joinedAt)) : 'ما سجل دخول بعد'}</span></span>${blk ? `<button class="btn2" data-act="unblock" data-v="${esc(e.id)}">إرجاع</button>` : act.length ? `<button class="btn2 btn-bad" data-act="kick" data-v="${esc(e.id)}">طرد</button>` : `<button class="btn2 btn-bad" data-act="emp-del" data-v="${esc(e.id)}">حذف</button>`}</div>` };
   const legacy = S.members.filter(m => m.active && !m.empId);
   return `<div class="row"><h1 style="font-size:20px">الموظفين</h1><span class="mute">${S.employees.length} موظف</span></div>
@@ -679,8 +680,8 @@ function vStaff() {
   <div class="list">${S.employees.length ? S.employees.map(empRow).join('') : '<div class="empty">ما فيه موظفين، أضفهم من فوق</div>'}</div>
   ${legacy.length ? `<h2 style="font-size:16px">دخلوا بالنظام القديم (بالاسم)</h2><div class="list">${legacy.map(m => `<div class="item"><span class="tx"><b>${esc(m.name)}</b><span class="mute">دخل ${tm(m.joinedAt)}</span></span><button class="btn2 btn-bad" data-act="kick-uid" data-v="${esc(m.id)}">طرد</button></div>`).join('')}</div>` : ''}
   ${owner ? `<h2 style="font-size:17px">المسؤولين</h2>
-  <div class="list">${S.admins.filter(a => a.empId).map(a => `<div class="item" style="flex-wrap:wrap"><span class="tx"><b>${esc(a.name || '')}</b><span class="mute"><span dir="ltr">ID ${esc(a.empId)}</span> · ${a.role === 'management' ? 'الإدارة' : a.role === 'supervisor' ? 'مشرف' : 'مسؤول كامل'}${a.canAdmins ? ' · يقدر يضيف مسؤولين' : ''}</span></span>${a.id === S.user?.uid ? '<span class="pill mute">أنت</span>' : `${isOwnerRole && a.role !== 'owner' ? `<button class="btn2" data-act="adm-perm" data-v="${esc(a.id)}">${a.canAdmins ? 'سحب صلاحية الإضافة' : 'إعطاء صلاحية الإضافة'}</button>` : ''}${(a.role !== 'owner' || isOwnerRole) ? `<button class="btn2 btn-bad" data-act="adm-del" data-v="${esc(a.id)}">حذف</button>` : ''}`}</div>`).join('') || '<div class="empty">لا يوجد</div>'}</div>` : ''}
-  ${owner ? `<div class="card"><b>إضافة مسؤول</b><span class="mute">يدخل من "دخول المسؤول" برقمه الوظيفي والرقم السري.</span><div class="field"><label for="admName">الاسم</label><input id="admName" placeholder="Mr. Mohammed"></div><div class="field"><label for="admId">الرقم الوظيفي (ID)</label><input id="admId" inputmode="numeric" dir="ltr"></div><div class="field"><label for="admRole">الصلاحية</label><select id="admRole"><option value="management">الإدارة (مثل مستر محمد ومستر تركي)</option><option value="supervisor">مشرف (لوحة الشفت والتقارير بس)</option>${isOwnerRole ? '<option value="owner">مسؤول كامل</option>' : ''}</select></div><div class="field"><label for="admPw">الرقم السري (6 خانات أو أكثر)</label><input id="admPw" type="password" dir="ltr" autocomplete="new-password"></div><button class="btn" data-act="adm-add">إضافة</button></div>` : ''}
+  <div class="list">${S.admins.filter(a => a.empId).map(a => `<div class="item" style="flex-wrap:wrap"><span class="tx"><b>${esc(a.name || '')}</b><span class="mute"><span dir="ltr">ID ${esc(a.empId)}</span> · ${a.role === 'management' ? 'الإدارة' : a.role === 'supervisor' ? 'مشرف' : 'مسؤول كامل'}${a.canAdmins ? ' · يقدر يضيف مسؤولين' : ''}</span></span>${a.id === S.user?.uid ? '<span class="pill mute">أنت</span>' : a.id === OWNER_UID ? '<span class="pill" style="background:#B8934F;color:#141414">المالك</span>' : `${isOwnerRole && a.role !== 'owner' ? `<button class="btn2" data-act="adm-perm" data-v="${esc(a.id)}">${a.canAdmins ? 'سحب صلاحية الإضافة' : 'إعطاء صلاحية الإضافة'}</button>` : ''}${(a.role !== 'owner' || isOwnerRole) ? `<button class="btn2 btn-bad" data-act="adm-del" data-v="${esc(a.id)}">حذف</button>` : ''}`}</div>`).join('') || '<div class="empty">لا يوجد</div>'}</div>` : ''}
+  ${owner ? `<div class="card"><b>إضافة مسؤول</b><span class="mute">يدخل من "دخول المسؤول" برقمه الوظيفي والرقم السري.</span><div class="field"><label for="admName">الاسم</label><input id="admName" placeholder="Mr. Mohammed"></div><div class="field"><label for="admId">الرقم الوظيفي (ID)</label><input id="admId" inputmode="numeric" dir="ltr"></div><div class="field"><label for="admRole">الصلاحية</label><select id="admRole"><option value="management">الإدارة (مثل مستر محمد ومستر تركي)</option><option value="supervisor">مشرف (لوحة الشفت والتقارير بس)</option>${isMe0 ? '<option value="owner">مسؤول كامل</option>' : ''}</select></div><div class="field"><label for="admPw">الرقم السري (6 خانات أو أكثر)</label><input id="admPw" type="password" dir="ltr" autocomplete="new-password"></div><button class="btn" data-act="adm-add">إضافة</button></div>` : ''}
   <button class="btn2" data-act="logout">تسجيل خروج</button>`;
 }
 async function kick(empId) {
