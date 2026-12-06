@@ -92,7 +92,7 @@ async function loadConfig() {
 const S = {
   mode: 'loading', user: null, isAdmin: false, me: '', member: null, req: null, loginMsg: '', loginBusy: false,
   cfg: null, cfgReady: false, shifts: [], incidents: [], tasks: [], handovers: [],
-  members: [], requests: [], blocked: [], admins: [], secret: null, loginLog: [],
+  members: [], employees: [], requests: [], blocked: [], admins: [], secret: null, loginLog: [],
   view: LS.get('lp_view') || 'shift', sup: 'board', startStep: 'type', pickType: guessType(), pickRole: 'patrol', equip: {},
   openZ: null, incF: 'open', taskF: 'mine', supDate: shiftDate(guessType(), Date.now()), supType: guessType(),
   ck: null, form: null, sheetOpen: false, canWrite: true
@@ -166,25 +166,25 @@ async function processRequests() {
     processing.add(r.id + r.at);
     const nowStep = Math.floor(Date.now() / STEP);
     const valid = []; for (let s = nowStep - 2; s <= nowStep; s++) valid.push(await codeAt(s));
-    const staff = (S.cfg?.staff || []).find(n => norm(n) === norm(r.name));
-    const blocked = staff && S.blocked.some(b => b.id === norm(staff));
+    const emp = S.employees.find(e => e.id === String(r.name || '').trim()); const staff = emp && emp.name;
+    const blocked = emp && S.blocked.some(b => b.id === emp.id);
     const okCode = valid.includes(r.code);
     const fresh = Date.now() - (r.at || 0) < 120000;
     let status = 'rejected', why = 'رمز خطأ';
-    if (!staff) why = 'اسم غير مسجل'; else if (blocked) why = 'مطرود'; else if (!fresh) why = 'طلب قديم'; else if (okCode) { status = 'approved'; why = 'بالرمز الصحيح' }
+    if (!staff) why = 'رقم وظيفي غير مسجل'; else if (blocked) why = 'مطرود'; else if (!fresh) why = 'طلب قديم'; else if (okCode) { status = 'approved'; why = 'بالرمز الصحيح' }
     try {
       const b = writeBatch(db);
-      if (status === 'approved') b.set(doc(db, 'members', r.id), { name: staff, active: true, joinedAt: Date.now(), approvedBy: S.me });
+      if (status === 'approved') b.set(doc(db, 'members', r.id), { name: staff, empId: emp.id, active: true, joinedAt: Date.now(), approvedBy: S.me });
       b.update(doc(db, 'requests', r.id), { status });
       await b.commit();
-      S.loginLog.unshift({ name: r.name, status, why, at: Date.now() }); S.loginLog = S.loginLog.slice(0, 12);
+      S.loginLog.unshift({ name: staff ? staff + ' · ' + r.name : r.name, status, why, at: Date.now() }); S.loginLog = S.loginLog.slice(0, 12);
       if (S.view === 'code' && !S.sheetOpen) render();
     } catch (e) { console.error(e) }
   }
 }
 
 /* ================= auth & data ================= */
-const APP_V = '9';
+const APP_V = '10';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -213,7 +213,7 @@ function onUser(u) {
     }, () => { S.mode = 'login'; render() }));
     unsubs.push(onSnapshot(doc(db, 'requests', u.uid), s => {
       S.req = s.exists() ? s.data() : null;
-      if (S.mode === 'login') { if (S.req?.status === 'rejected') { S.loginBusy = false; S.loginMsg = 'الاسم أو الرمز غير صحيح. اطلب رمز جديد وحاول مرة ثانية.' } render() }
+      if (S.mode === 'login') { if (S.req?.status === 'rejected') { S.loginBusy = false; S.loginMsg = 'الرقم الوظيفي أو الرمز غير صحيح. اطلب رمز جديد وحاول مرة ثانية.' } render() }
     }, () => { }));
     render();
   } else {
@@ -240,6 +240,7 @@ function startData() {
   sub(query(collection(db, 'handovers'), orderBy('at', 'desc'), limit(300)), s => { S.handovers = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
   if (S.isMgr) {
     sub(collection(db, 'members'), s => { S.members = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
+    sub(collection(db, 'employees'), s => { S.employees = s.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => (a.name || '').localeCompare(b.name || '')); rer() });
     sub(collection(db, 'blocked'), s => { S.blocked = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
     sub(collection(db, 'admins'), s => { S.admins = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
     sub(doc(db, 'secret', 'totp'), s => { S.secret = s.exists() ? s.data() : null; if (!S.secret) ensureSecret().catch(() => { }); processRequests() });
@@ -280,7 +281,7 @@ function vLogin() {
   const slow = waiting && Date.now() - (S.req.at || 0) > 20000;
   return loginShell(`<h2 style="font-size:19px">تسجيل الدخول</h2>
   ${S.loginMsg ? `<div class="note">${esc(S.loginMsg)}</div>` : ''}
-  <div class="field"><label for="lgName">اسم المستخدم</label><input id="lgName" dir="ltr" autocomplete="username" autocapitalize="words" value="${esc(LS.get('lp_name') || '')}"></div>
+  <div class="field"><label for="lgName">الرقم الوظيفي (ID)</label><input id="lgName" dir="ltr" inputmode="numeric" autocomplete="username" value="${esc(LS.get('lp_id') || '')}"></div>
   <div class="field"><label for="lgD0">رمز الدخول</label><div class="digits">${[0, 1, 2, 3, 4, 5].map(i => `<input id="lgD${i}" inputmode="numeric" maxlength="1" aria-label="رقم ${i + 1}" data-dg="${i}" autocomplete="one-time-code">`).join('')}</div></div>
   <span class="mute">اطلب الرمز من المسؤول. يتغير كل 10 ثواني، فاكتبه على طول.</span>
   ${waiting ? `<div class="note">${slow ? 'ما وصل رد… تأكد إن المسؤول فاتح صفحة الرمز، وحاول مرة ثانية.' : 'جاري التحقق…'}</div>` : ''}
@@ -321,9 +322,9 @@ async function addAdmin() {
 async function doLogin() {
   const name = $('#lgName').value.trim();
   const code = [0, 1, 2, 3, 4, 5].map(i => $('#lgD' + i).value.trim()).join('');
-  if (!name) { toast('اكتب اسم المستخدم'); return }
+  if (!/^\d{2,12}$/.test(name)) { toast('اكتب رقمك الوظيفي'); return }
   if (!/^\d{6}$/.test(code)) { toast('اكتب الرمز كامل (6 أرقام)'); return }
-  LS.set('lp_name', name);
+  LS.set('lp_id', name);
   S.loginBusy = true; S.loginMsg = ''; render();
   try {
     if (!auth.currentUser) await signInAnonymously(auth);
@@ -518,7 +519,7 @@ function vAssign() {
 function assignForm() {
   S.form = { kind: 'assign', photos: [] };
   openSheet(`${head2('تكليف مهمة')}
-  <div class="field"><label for="asTo">إلى</label><select id="asTo"><option value="ALL">كل الموظفين (أول واحد يستلمها)</option>${(S.cfg.staff || []).map(n => `<option>${esc(n)}</option>`).join('')}</select></div>
+  <div class="field"><label for="asTo">إلى</label><select id="asTo"><option value="ALL">كل الموظفين (أول واحد يستلمها)</option>${S.employees.map(e => `<option>${esc(e.name)}</option>`).join('')}</select></div>
   <div class="field"><label for="asType">نوع المهمة</label><select id="asType">${(S.cfg.taskTypes || []).map(t => `<option>${esc(t)}</option>`).join('')}</select></div>
   <div class="field"><label for="asLoc">الموقع</label><input id="asLoc"></div>
   <div class="field"><label for="asNote">التفاصيل</label><textarea id="asNote"></textarea></div>
@@ -670,22 +671,24 @@ async function makePdf(btn) {
 
 /* ---------- staff & admins ---------- */
 function vStaff() {
-  const byName = new Map(); for (const m of S.members) { if (!byName.has(m.name)) byName.set(m.name, []); byName.get(m.name).push(m) }
-  const names = [...byName.keys()].sort();
   const owner = S.isSuper; const isOwnerRole = S.role === 'owner';
-  return `<div class="row"><h1 style="font-size:20px">الموظفين المسجلين</h1><span class="mute">${names.length} موظف</span></div>
-  <div class="list">${names.length ? names.map(n => { const ms = byName.get(n); const act = ms.filter(m => m.active); const blk = S.blocked.some(b => b.id === norm(n)); return `<div class="item"><span class="badge mute">${esc(n.slice(0, 1))}</span><span class="tx"><b>${esc(n)}</b><span class="mute">${act.length ? act.length + ' جهاز · دخل ' + tm(act[0].joinedAt) + ' ' + fD.format(new Date(act[0].joinedAt)) : 'لا يوجد جهاز فعّال'}</span></span>${blk ? '<span class="pill mute">مطرود</span>' : `<button class="btn2 btn-bad" data-act="kick" data-v="${esc(n)}">طرد</button>`}</div>` }).join('') : '<div class="empty">ما أحد سجل دخول بعد</div>'}</div>
-  ${S.blocked.length ? `<h2 style="font-size:17px">المطرودين</h2><div class="list">${S.blocked.map(b => `<div class="item"><span class="tx"><b>${esc(b.name || b.id)}</b><span class="mute">طرده ${esc(b.by || '')} · ${tm(b.at)}</span></span><button class="btn2" data-act="unblock" data-v="${esc(b.id)}">إرجاع</button></div>`).join('')}</div>` : ''}
+  const empRow = e => { const ms = S.members.filter(m => m.empId === e.id); const act = ms.filter(m => m.active); const blk = S.blocked.some(b => b.id === e.id); return `<div class="item" style="flex-wrap:wrap"><span class="badge mute">${esc((e.name || '?').slice(0, 1))}</span><span class="tx"><b>${esc(e.name)}</b><span class="mute"><span dir="ltr">ID ${esc(e.id)}</span> · ${blk ? 'مطرود' : act.length ? 'دخل ' + tm(act[0].joinedAt) + ' ' + fD.format(new Date(act[0].joinedAt)) : 'ما سجل دخول بعد'}</span></span>${blk ? `<button class="btn2" data-act="unblock" data-v="${esc(e.id)}">إرجاع</button>` : act.length ? `<button class="btn2 btn-bad" data-act="kick" data-v="${esc(e.id)}">طرد</button>` : `<button class="btn2 btn-bad" data-act="emp-del" data-v="${esc(e.id)}">حذف</button>`}</div>` };
+  const legacy = S.members.filter(m => m.active && !m.empId);
+  return `<div class="row"><h1 style="font-size:20px">الموظفين</h1><span class="mute">${S.employees.length} موظف</span></div>
+  <div class="card"><b>إضافة موظف</b><span class="mute">بعد الإضافة يدخل الموظف برقمه الوظيفي والرمز اللي يتغير.</span><div class="choice"><div class="field"><label for="empName">الاسم</label><input id="empName" dir="ltr" placeholder="Faisal"></div><div class="field"><label for="empId">الرقم الوظيفي (ID)</label><input id="empId" inputmode="numeric" dir="ltr"></div></div><button class="btn" data-act="emp-add">إضافة</button></div>
+  <div class="list">${S.employees.length ? S.employees.map(empRow).join('') : '<div class="empty">ما فيه موظفين، أضفهم من فوق</div>'}</div>
+  ${legacy.length ? `<h2 style="font-size:16px">دخلوا بالنظام القديم (بالاسم)</h2><div class="list">${legacy.map(m => `<div class="item"><span class="tx"><b>${esc(m.name)}</b><span class="mute">دخل ${tm(m.joinedAt)}</span></span><button class="btn2 btn-bad" data-act="kick-uid" data-v="${esc(m.id)}">طرد</button></div>`).join('')}</div>` : ''}
   ${owner ? `<h2 style="font-size:17px">المسؤولين</h2>
   <div class="list">${S.admins.filter(a => a.empId).map(a => `<div class="item" style="flex-wrap:wrap"><span class="tx"><b>${esc(a.name || '')}</b><span class="mute"><span dir="ltr">ID ${esc(a.empId)}</span> · ${a.role === 'management' ? 'الإدارة' : a.role === 'supervisor' ? 'مشرف' : 'مسؤول كامل'}${a.canAdmins ? ' · يقدر يضيف مسؤولين' : ''}</span></span>${a.id === S.user?.uid ? '<span class="pill mute">أنت</span>' : `${isOwnerRole && a.role !== 'owner' ? `<button class="btn2" data-act="adm-perm" data-v="${esc(a.id)}">${a.canAdmins ? 'سحب صلاحية الإضافة' : 'إعطاء صلاحية الإضافة'}</button>` : ''}${(a.role !== 'owner' || isOwnerRole) ? `<button class="btn2 btn-bad" data-act="adm-del" data-v="${esc(a.id)}">حذف</button>` : ''}`}</div>`).join('') || '<div class="empty">لا يوجد</div>'}</div>` : ''}
   ${owner ? `<div class="card"><b>إضافة مسؤول</b><span class="mute">يدخل من "دخول المسؤول" برقمه الوظيفي والرقم السري.</span><div class="field"><label for="admName">الاسم</label><input id="admName" placeholder="Mr. Mohammed"></div><div class="field"><label for="admId">الرقم الوظيفي (ID)</label><input id="admId" inputmode="numeric" dir="ltr"></div><div class="field"><label for="admRole">الصلاحية</label><select id="admRole"><option value="management">الإدارة (مثل مستر محمد ومستر تركي)</option><option value="supervisor">مشرف (لوحة الشفت والتقارير بس)</option>${isOwnerRole ? '<option value="owner">مسؤول كامل</option>' : ''}</select></div><div class="field"><label for="admPw">الرقم السري (6 خانات أو أكثر)</label><input id="admPw" type="password" dir="ltr" autocomplete="new-password"></div><button class="btn" data-act="adm-add">إضافة</button></div>` : ''}
   <button class="btn2" data-act="logout">تسجيل خروج</button>`;
 }
-async function kick(name) {
-  const ms = S.members.filter(m => m.name === name);
+async function kick(empId) {
+  const e = S.employees.find(x => x.id === empId); const name = e?.name || empId;
+  const ms = S.members.filter(m => m.empId === empId);
   const b = writeBatch(db);
   ms.forEach(m => b.update(doc(db, 'members', m.id), { active: false, kickedAt: Date.now(), kickedBy: S.me }));
-  b.set(doc(db, 'blocked', norm(name)), { name, at: Date.now(), by: S.me });
+  b.set(doc(db, 'blocked', empId), { name, at: Date.now(), by: S.me });
   await W(() => b.commit(), 'تم طرد ' + name);
 }
 
@@ -693,7 +696,7 @@ async function kick(name) {
 function vCode() {
   return `<div class="wrap"><div class="row"><div style="display:flex;flex-direction:column"><span class="mute">للمسؤولين فقط</span><h1 style="font-size:22px">رمز دخول الموظفين</h1></div></div>
   <div class="codebox"><span class="code" id="codeNow">${S.secret?.k ? '••• •••' : 'جاري التجهيز'}</span><div class="bar" style="width:100%"><i id="codeBar" style="width:100%"></i></div><span style="color:#CFC3AE;font-size:14px" id="codeLeft">يتغير كل 10 ثواني</span></div>
-  <span class="mute">اعرض الرمز للموظف وهو جنبك، وخل هذي الصفحة مفتوحة لين يدخل. الموظف يكتب اسمه مثل ما هو في قائمة الموظفين.</span>
+  <span class="mute">اعرض الرمز للموظف وهو جنبك، وخل هذي الصفحة مفتوحة لين يدخل. الموظف يكتب رقمه الوظيفي والرمز. لازم يكون مضاف في قائمة الموظفين أول.</span>
   <h2 style="font-size:16px">آخر عمليات الدخول</h2>
   <div class="list">${S.loginLog.length ? S.loginLog.map(l => `<div class="item"><span class="tx"><b>${esc(l.name)}</b><span class="mute">${tm(l.at)} · ${esc(l.why)}</span></span>${l.status === 'approved' ? '<span class="pill ok">تم الدخول</span>' : '<span class="pill bad">مرفوض</span>'}</div>`).join('') : '<div class="empty">لا يوجد بعد</div>'}</div></div>`;
 }
@@ -813,7 +816,7 @@ function drawSettings() {
   const c = S.form.cfg;
   openSheet(`${head2('الإعدادات')}
   <span class="lbl">الشفتات</span>${TYPES.map(k => { const t = c.shiftTypes[k] || {}; return `<div class="zrow"><b>${esc(k.toUpperCase())}</b><div class="choice"><div class="field"><label for="sn-${k}">الاسم</label><input id="sn-${k}" value="${esc(t.name || '')}"></div><div class="field"><label for="sh-${k}">الأوقات</label><input id="sh-${k}" dir="ltr" value="${esc(t.hours || '')}"></div><div class="field"><label for="sr-${k}">عدد الجولات</label><input id="sr-${k}" type="number" min="1" max="12" value="${t.rounds || 3}"></div><div class="field"><label for="sm-${k}">دقائق الجولة</label><input id="sm-${k}" type="number" min="5" max="480" value="${t.minutes || 60}"></div></div></div>` }).join('')}
-  <div class="field"><label for="sStaff">أسماء المستخدمين للموظفين (اسم بكل سطر)</label><textarea id="sStaff" dir="ltr" style="min-height:160px">${esc((c.staff || []).join('\n'))}</textarea></div>
+
   <span class="lbl">المناطق والنقاط</span><span class="mute">"نايت فقط" تظهر في شفت النايت بس. اكتب كل نقطة بسطر.</span>
   <div class="list" id="zl">${(c.zones || []).map((z, i) => `<div class="zrow" data-i="${i}"><div class="choice"><div class="field"><label for="zn-${i}">المنطقة</label><input id="zn-${i}" class="zn" value="${esc(z.name)}"></div><div class="field"><label for="zk-${i}">النوع</label><select id="zk-${i}" class="zk">${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${z.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div><div class="field"><label for="zp-${i}">النقاط</label><textarea id="zp-${i}" class="zp" dir="ltr">${esc((z.points || []).map(p => p.name).join('\n'))}</textarea></div><button class="btn2 btn-bad" data-act="zdel" data-v="${i}">حذف المنطقة</button></div>`).join('')}</div>
   <button class="btn2" data-act="zadd">+ إضافة منطقة</button>
@@ -827,7 +830,7 @@ function readSettings() {
   const c = S.form.cfg; const st = {};
   for (const k of TYPES) { const o = c.shiftTypes[k] || {}; st[k] = { label: o.label || k.toUpperCase(), name: $('#sn-' + k).value.trim() || k, hours: $('#sh-' + k).value.trim(), rounds: Math.max(1, parseInt($('#sr-' + k).value) || 1), minutes: Math.max(5, parseInt($('#sm-' + k).value) || 60) } }
   const zones = [...document.querySelectorAll('#zl .zrow')].map(el => { const old = c.zones[+el.dataset.i] || {}; const zid = old.id || ('z' + uid()); return { id: zid, name: el.querySelector('.zn').value.trim() || 'Zone', kind: el.querySelector('.zk').value, points: lines(el.querySelector('.zp').value).map((n, j) => ({ id: zid + '-' + (j + 1), name: n })) } });
-  return { shiftTypes: st, staff: lines($('#sStaff').value), equipment: lines($('#sEq').value), taskTypes: lines($('#sTasks').value), depts: lines($('#sDepts').value), zones };
+  return { shiftTypes: st, staff: c.staff || [], equipment: lines($('#sEq').value), taskTypes: lines($('#sTasks').value), depts: lines($('#sDepts').value), zones };
 }
 
 /* ---------- shift actions ---------- */
@@ -902,7 +905,10 @@ const A = {
   'set-save': () => { const c = readSettings(); c.updatedAt = Date.now(); closeSheet(); W(() => setDoc(doc(db, 'config', 'main'), c), 'تم حفظ الإعدادات').catch(() => { }) },
   copy: async () => { const t = reportText(buildReport()); try { await navigator.clipboard.writeText(t); toast('تم النسخ') } catch (e) { const r = document.createRange(); r.selectNodeContents($('#repText')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('حدد النص وانسخه') } },
   pdf: b => makePdf(b),
-  kick: b => confirmSheet('طرد ' + esc(b.dataset.v) + '؟', 'يطلع من الموقع على طول، وما يقدر يدخل مرة ثانية إلا إذا رجعتوه.', 'kick-ok" data-v="' + esc(b.dataset.v), 'طرد'),
+  'emp-add': () => { const n = $('#empName').value.trim(), id = $('#empId').value.trim(); if (!n) { toast('اكتب الاسم'); return } if (!/^\d{2,12}$/.test(id)) { toast('اكتب الرقم الوظيفي'); return } if (S.employees.some(e => e.id === id)) { toast('هذا الرقم مسجل من قبل'); return } W(() => setDoc(doc(db, 'employees', id), { name: n, at: Date.now(), by: S.me }), 'تمت إضافة ' + n).catch(() => { }) },
+  'emp-del': b => W(() => deleteDoc(doc(db, 'employees', b.dataset.v)), 'تم الحذف').catch(() => { }),
+  'kick-uid': b => W(() => updateDoc(doc(db, 'members', b.dataset.v), { active: false, kickedAt: Date.now(), kickedBy: S.me }), 'تم الطرد').catch(() => { }),
+  kick: b => confirmSheet('طرد ' + esc(S.employees.find(e => e.id === b.dataset.v)?.name || b.dataset.v) + '؟', 'يطلع من الموقع على طول، وما يقدر يدخل مرة ثانية إلا إذا رجعتوه.', 'kick-ok" data-v="' + esc(b.dataset.v), 'طرد'),
   'kick-ok': b => { const n = b.dataset.v; closeSheet(); kick(n).catch(() => { }) },
   unblock: b => W(() => deleteDoc(doc(db, 'blocked', b.dataset.v)), 'تم الإرجاع – يحتاج يدخل برمز جديد').catch(() => { }),
   'adm-add': () => addAdmin(),

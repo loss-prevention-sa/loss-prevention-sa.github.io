@@ -29,6 +29,7 @@ service cloud.firestore {
     }
     match /secret/{d} { allow read, write: if isMgr(); }
     match /blocked/{n} { allow read, write: if isMgr(); }
+    match /employees/{e} { allow read: if isAdmin(); allow write: if isMgr(); }
     match /members/{uid} {
       allow read: if isMgr() || (signedIn() && request.auth.uid == uid);
       allow write: if isMgr();
