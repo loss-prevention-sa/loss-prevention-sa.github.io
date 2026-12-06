@@ -111,7 +111,8 @@ const key = (n, id) => 'r' + n + '_' + id;
 const doneIn = (sh, n, checks) => pts(sh).filter(p => (checks || sh.checks || {})[key(n, p.id)]).length;
 const curRound = sh => { const r = (sh.rounds || []).at(-1); return r && r.status === 'active' ? r : null };
 const rStat = (sh, r) => r.status === 'active' ? (Date.now() > r.startAt + sh.minutes * 60000 ? 'overdue' : 'active') : r.status;
-const myShift = () => S.shifts.find(s => s.staffUid === S.user?.uid && !s.endAt);
+const isStale = s => { const e = shiftEnd(s); return !s.endAt && e && Date.now() > e + 3 * 3600000 };
+const myShift = () => S.shifts.find(s => s.staffUid === S.user?.uid && !s.endAt && !isStale(s));
 const OLD_NIGHT = ['rest', 'spa', 'loading'];
 const zonesFor = type => (S.cfg?.zones || []).filter(z => !OLD_NIGHT.includes(z.id) && (z.kind !== 'night' || type === 'night'));
 const clItems = sh => (sh.closingList || []).flatMap(a => a.items.map(i => ({ ...i, area: a.name, aid: a.id })));
@@ -189,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '36';
+const APP_V = '37';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -352,6 +353,7 @@ function cfgMissing() {
 /* ---------- shift ---------- */
 function vShift() {
   if (!S.cfg) return cfgMissing();
+  for (const x of S.shifts) if (x.staffUid === S.user?.uid && isStale(x) && !x._closing) { x._closing = 1; updateDoc(doc(db, 'shifts', x.id), { endAt: shiftEnd(x), autoClosed: true }).catch(() => { }) }
   const sh = myShift();
   if (!sh) return S.startStep === 'handover' ? vHandoverIn() : vStart();
   if (sh.role === 'cr') return vCR(sh);
@@ -376,7 +378,7 @@ const eqTaker = (type, date) => S.shifts.filter(x => x.type === type && x.date =
 function vHandoverIn() {
   const H = openHandovers(); const tk = eqTaker(S.pickType, shiftDate(S.pickType, Date.now())); const eq = tk ? [] : (S.cfg.equipment || []);
   return `<div class="wrap">
-  <div class="hero"><span class="sub">${esc(S.cfg.shiftTypes[S.pickType]?.name || '')} · ${S.pickBetween ? 'Between' : ''}</span><b style="font-size:22px">Shift takeover</b></div>
+  <div class="hero"><span class="sub">${esc(S.cfg.shiftTypes[S.pickType]?.name || '')}${S.pickBetween ? ' · Between' : ''}</span><b style="font-size:22px">Shift takeover</b></div>
   <div class="row"><h2 style="font-size:16px">Open handover items</h2>${H.length ? `<span class="pill bad">${H.length} open</span>` : '<span class="pill ok">None</span>'}</div>
   ${H.map(hoCard).join('')}
   ${tk ? `<div class="note">Equipment received by ${esc(tk.staff)} at ${tm(tk.startAt)}</div>` : ''}
@@ -1049,6 +1051,7 @@ function readSettings() {
 async function startShift() {
   if (myShift()) return;
   const type = S.pickType; const t = S.cfg.shiftTypes[type]; const now = Date.now();
+  if (!eqTaker(type, shiftDate(type, now)) && (S.cfg.equipment || []).some((e, i) => !S.equip[i])) { toast('Confirm all equipment items are received'); return }
   const eq = (S.cfg.equipment || []).filter((e, i) => S.equip[i]);
   const tk0 = eqTaker(type, shiftDate(type, now));
   const d = { staff: S.me, staffUid: S.user.uid, type, typeLabel: t.name, hours: t.hours, role: S.pickRole, date: shiftDate(type, now), startAt: now, endAt: null, roundsRequired: S.pickRole === 'cr' ? 0 : t.rounds, minutes: t.minutes, zones: S.pickRole === 'cr' ? [] : zonesFor(type).map(z => ({ id: z.id, name: z.name, kind: z.kind, points: z.points })), rounds: [], checks: {}, equipIn: eq, equipOut: false, cr: { code: 'none', log: [], lobby: {} } };
@@ -1071,7 +1074,7 @@ async function endShift() {
   try {
     if (text) for (const l of lines(text)) await addDoc(collection(db, 'handovers'), { text: l, by: S.me, at: Date.now(), shiftId: sh.id, date: sh.date, type: sh.type, status: 'open' });
     await W(() => updateDoc(doc(db, 'shifts', sh.id), d), 'Shift ended – thank you');
-    const others = S.shifts.filter(x => x.id !== sh.id && x.type === sh.type && x.date === sh.date && !x.endAt);
+    const others = S.shifts.filter(x => x.id !== sh.id && x.type === sh.type && x.date === sh.date && !x.endAt && !isStale(x));
     if (!others.length) {
       await addDoc(collection(db, 'chat'), { ch: sh.type === 'between' ? 'am' : sh.type, kind: 'report', date: sh.date, type: sh.type, text: 'Shift report', photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() });
       openReport(sh.date, sh.type);
