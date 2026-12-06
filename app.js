@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '37';
+const APP_V = '38';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -374,7 +374,7 @@ function vStart() {
   ${S.pickRole === 'patrol' ? `<div class="grid3"><div class="stat"><b>${t.rounds || 0}</b><span>Rounds</span></div><div class="stat"><b>${np}</b><span>Points per round</span></div><div class="stat"><b>${t.minutes || 0}</b><span>Minutes per round</span></div></div>` : ''}
   <button class="btn" data-act="next-start">Next</button></div>`;
 }
-const eqTaker = (type, date) => S.shifts.filter(x => x.type === type && x.date === date && x.eqTaker).sort((a, b) => a.startAt - b.startAt)[0];
+const eqTaker = (type, date) => S.shifts.filter(x => x.type === type && x.date === date && x.eqTaker && !x.endAt && !isStale(x)).sort((a, b) => a.startAt - b.startAt)[0];
 function vHandoverIn() {
   const H = openHandovers(); const tk = eqTaker(S.pickType, shiftDate(S.pickType, Date.now())); const eq = tk ? [] : (S.cfg.equipment || []);
   return `<div class="wrap">
