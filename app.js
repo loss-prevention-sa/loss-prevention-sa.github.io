@@ -187,7 +187,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '25';
+const APP_V = '26';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -790,7 +790,7 @@ function buildReport(date = S.supDate, type = S.supType) {
   for (const i of B.injury) {
     const j = i.inj || {}; H('Code Blue 🔵 – Incident Report');
     L('Date: ' + fDayE(dayStr(new Date(i.at)))); L('Time: ' + tme(i.at)); if (i.location) L('Location: ' + i.location + (i.villa ? ' (' + i.villa + ')' : ''));
-    if (j.name) L('Employee: ' + j.name); if (j.id) L('Employee ID: ' + j.id); if (j.dept) L('Department: ' + j.dept);
+    if (j.who === 'guest') { L('Guest: ' + (j.name || 'Name not provided') + (j.room ? ' (Villa/Room ' + j.room + ')' : '')) } else { if (j.name) L('Employee: ' + j.name); if (j.id) L('Employee ID: ' + j.id); if (j.dept) L('Department: ' + j.dept) }
     L(i.desc, iPh(i));
     if (i.actions) { L('Action taken:'); i.actions.split(/\n+/).filter(Boolean).forEach((a3, k) => L(k + 1 + '- ' + a3)) }
     if (j.sec) L('Security who attended: ' + j.sec); if (j.oth) L('Others who attended: ' + j.oth);
@@ -944,15 +944,17 @@ async function saveClosing(sh, c) {
 }
 const INC_CAT = [['obs', 'ملاحظة'], ['maint', 'صيانة / سلامة'], ['lost', 'مفقودات Lost & Found'], ['injury', 'Code Blue 🔵 إصابة / حالة طبية']];
 function incForm() {
-  const sh = myShift(); S.form = { kind: 'inc', cat: 'obs', photos: [], status: 'Open', shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '' };
+  const sh = myShift(); S.form = { kind: 'inc', cat: 'obs', who: 'guest', photos: [], status: 'Open', shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '' };
   const locs = [...new Set(['Lobby', 'B Level', 'Loading Area', 'Clubhouse', 'Control Room', ...(S.cfg.zones || []).flatMap(z => [z.name, ...(z.points || []).map(p => p.name)])])];
   openSheet(`${head2('ملاحظة / مشكلة جديدة')}
   <span class="lbl">النوع</span><div class="chips" id="catChips">${INC_CAT.map(([k, l]) => `<button class="chip ${k === 'obs' ? 'on' : ''}" data-act="fcat" data-v="${k}">${l}</button>`).join('')}</div>
   <div class="field"><label for="fDesc" id="fDescL">وصف المشكلة</label><textarea id="fDesc"></textarea></div>
   <div class="choice"><div class="field"><label for="fLoc">الموقع</label><input id="fLoc" list="locs"><datalist id="locs">${locs.map(l => `<option value="${esc(l)}">`).join('')}</datalist></div><div class="field"><label for="fVilla">رقم الفيلا / الغرفة</label><input id="fVilla" inputmode="numeric"></div></div>
   <div id="injBox" hidden class="card" style="gap:10px"><b>Code Blue · بيانات المصاب</b>
-   <div class="choice"><div class="field"><label for="iName">اسم المصاب</label><input id="iName"></div><div class="field"><label for="iId">رقمه الوظيفي</label><input id="iId" dir="ltr"></div></div>
-   <div class="field"><label for="iDept">قسمه</label><input id="iDept" list="deptl"><datalist id="deptl">${(S.cfg.depts || []).map(d => `<option value="${esc(d)}">`).join('')}</datalist></div>
+   <span class="lbl">المصاب</span><div class="chips" id="whoChips"><button class="chip on" data-act="fwho" data-v="guest">ضيف Guest</button><button class="chip" data-act="fwho" data-v="emp">موظف Employee</button></div>
+   <div class="field"><label for="iName">اسم المصاب</label><input id="iName"></div>
+   <div id="empBox" hidden><div class="choice"><div class="field"><label for="iId">رقمه الوظيفي</label><input id="iId" dir="ltr"></div><div class="field"><label for="iDept">قسمه</label><input id="iDept" list="deptl"><datalist id="deptl">${(S.cfg.depts || []).map(d => `<option value="${esc(d)}">`).join('')}</datalist></div></div></div>
+   <div id="gstBox"><div class="field"><label for="iRoom">رقم فيلته / غرفته (اختياري)</label><input id="iRoom" inputmode="numeric"></div></div>
    <div class="field"><label for="iSec">الأمن اللي حضروا</label><input id="iSec" placeholder="مثال: Rayan, Kareem"></div>
    <div class="field"><label for="iOth">حضر من الأقسام الثانية</label><input id="iOth" placeholder="مثال: Eng – Ahmed, Veshnu"></div></div>
   <div class="field" id="deptBox"><label for="fDept">القسم المُبلَّغ</label><select id="fDept">${(S.cfg.depts || []).map(d => `<option>${esc(d)}</option>`).join('')}</select></div>
@@ -966,7 +968,7 @@ async function saveInc() {
   const f = S.form; const desc = $('#fDesc').value.trim();
   if (!desc) { toast('اكتب وصف المشكلة'); return } if (f.uploading) { toast('انتظر رفع الصور'); return }
   const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, at: Date.now(), cat: f.cat || 'obs', desc, location: $('#fLoc').value.trim(), villa: $('#fVilla').value.trim(), dept: f.cat === 'injury' ? '' : $('#fDept').value, status: f.status, actions: $('#fAct').value.trim(), photos: f.photos, afterPhotos: [] };
-  if (f.cat === 'injury') { d.inj = { name: $('#iName').value.trim(), id: $('#iId').value.trim(), dept: $('#iDept').value.trim(), sec: $('#iSec').value.trim(), oth: $('#iOth').value.trim() }; if (!d.inj.name) { toast('اكتب اسم المصاب'); return } }
+  if (f.cat === 'injury') { const g = f.who !== 'emp'; d.inj = { who: g ? 'guest' : 'emp', name: $('#iName').value.trim(), id: g ? '' : $('#iId').value.trim(), dept: g ? '' : $('#iDept').value.trim(), room: g ? $('#iRoom').value.trim() : '', sec: $('#iSec').value.trim(), oth: $('#iOth').value.trim() }; if (!g && !d.inj.name) { toast('اكتب اسم الموظف المصاب'); return } }
   closeSheet(); try { await W(() => addDoc(collection(db, 'incidents'), d), 'تم الإرسال') } catch (e) { }
 }
 function incDetail(id) {
@@ -1103,7 +1105,7 @@ const A = {
   'end-shift': () => { const sh = myShift(); if (!sh) return; const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
     confirmSheet('إنهاء الشفت؟', sh.role === 'cr' ? 'غرفة التحكم' : `الجولات المنفذة ${n} من ${sh.roundsRequired}.${curRound(sh) ? ' الجولة الجارية بتنتهي.' : ''}${clLeft ? ' باقي ' + clLeft + ' بند في تشييك الإغلاق ما انشيكت.' : ''}`, 'end-shift-ok', 'إنهاء الشفت', `<div class="field"><label for="esHo">بنود تسليم للشفت الجاي (بند بكل سطر، اختياري)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> سلّمت العهدة كاملة</label>' : ''}`) },
   'end-shift-ok': () => endShift(),
-  'new-inc': () => { if (S.cfg) incForm() }, fcat: b => { S.form.cat = b.dataset.v; document.querySelectorAll('#catChips .chip').forEach(x => x.classList.toggle('on', x === b)); const inj = b.dataset.v === 'injury'; $('#injBox').hidden = !inj; $('#deptBox').hidden = inj; $('#fDescL').textContent = inj ? 'وش صار (وصف الإصابة)' : b.dataset.v === 'lost' ? 'وش الغرض اللي انلقى' : 'وصف المشكلة' }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
+  'new-inc': () => { if (S.cfg) incForm() }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp'; $('#gstBox').hidden = b.dataset.v === 'emp' }, fcat: b => { S.form.cat = b.dataset.v; document.querySelectorAll('#catChips .chip').forEach(x => x.classList.toggle('on', x === b)); const inj = b.dataset.v === 'injury'; $('#injBox').hidden = !inj; $('#deptBox').hidden = inj; $('#fDescL').textContent = inj ? 'وش صار (وصف الإصابة)' : b.dataset.v === 'lost' ? 'وش الغرض اللي انلقى' : 'وصف المشكلة' }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
   'new-task': () => { if (S.cfg) taskForm() }, 'task-save': () => saveTask(), task: b => taskDetail(b.dataset.v), 'task-upd': () => updTask(), taskf: b => { S.taskF = b.dataset.v; render() },
   'new-ho': () => hoForm(), 'ho-save': () => saveHo(), 'ho-list': () => hoList(),
   'ho-close': b => { const id = b.dataset.v; W(() => updateDoc(doc(db, 'handovers', id), { status: 'closed', closedBy: S.me, closedAt: Date.now() }), 'تم').then(() => { if (S.sheetOpen) hoList() }).catch(() => { }) },
