@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '43';
+const APP_V = '44';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -392,8 +392,8 @@ const hoCard = h => `<div class="card" style="gap:8px"><b style="font-size:15px"
 
 const EARLY = 15 * 60000;
 function endBtn(sh) {
-  if (sh.between) return `<div class="note" style="margin:0">Between shift closes automatically at 8 PM</div>`;
-  const e = shiftEnd(sh); const ok = !e || Date.now() >= e - EARLY;
+  if (sh.between && !S.isAdmin) return `<div class="note" style="margin:0">Between shift closes automatically at 8 PM</div>`;
+  const e = shiftEnd(sh); const ok = S.isAdmin || !e || Date.now() >= e - EARLY;
   return `<button class="btn2" data-act="end-shift"${ok ? '' : ' style="opacity:.55"'}>End shift${ok ? '' : ' · ' + tm(e - EARLY)}</button>`;
 }
 function shiftEnd(sh) {
@@ -1158,7 +1158,7 @@ const A = {
   'pr-close': () => { const el = $('#printArea'); if (el) { el.hidden = true; el.innerHTML = '' } document.body.classList.remove('printing') },
   'end-round': () => { const sh = myShift(); const r = sh && curRound(sh); if (!r) return; const left = pts(sh).length - doneIn(sh, r.n); confirmSheet('End round ' + r.n + '?', left ? `Left ${left} points left, the round will be marked incomplete.` : 'All points done.', 'end-round-ok', 'End round') },
   'end-round-ok': () => endRound(),
-  'end-shift': () => { const sh = myShift(); if (!sh) return; if (sh.between) { toast('Between shift closes automatically'); return } { const e = shiftEnd(sh); if (e && Date.now() < e - EARLY) { toast('You can’t end the shift before ' + tm(e - EARLY)); return } } const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
+  'end-shift': () => { const sh = myShift(); if (!sh) return; if (sh.between && !S.isAdmin) { toast('Between shift closes automatically'); return } { const e = shiftEnd(sh); if (!S.isAdmin && e && Date.now() < e - EARLY) { toast('You can’t end the shift before ' + tm(e - EARLY)); return } } const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
     confirmSheet('End shift?', sh.role === 'cr' ? 'Control Room' : `Rounds done ${n} of ${sh.roundsRequired}.${curRound(sh) ? ' The current round will end.' : ''}${clLeft ? ' ' + clLeft + ' closing checklist items not checked.' : ''}`, 'end-shift-ok', 'End shift', `<div class="field"><label for="esHo">Handover items for the next shift (one per line, optional)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> Equipment handed over complete</label>' : ''}`) },
   'end-shift-ok': () => endShift(),
   'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => { S.form.cat = b.dataset.v; document.querySelectorAll('#catChips .chip').forEach(x => x.classList.toggle('on', x === b)); const inj = b.dataset.v === 'injury'; $('#injBox').hidden = !inj; $('#lostBox').hidden = b.dataset.v !== 'lost'; $('#villaBox').hidden = inj; $('#fLoc').placeholder = inj ? 'Where did the injury happen' : ''; const tk = b.dataset.v === 'task'; $('#taskBox').hidden = !tk; $('#actBox').hidden = tk; $('#deptBox').hidden = inj || tk; $('#fDescL').textContent = tk ? 'What did you do (optional)' : inj ? 'What happened (injury description)' : b.dataset.v === 'lost' ? 'What item was found' : 'Description' }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
