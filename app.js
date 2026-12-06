@@ -185,7 +185,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '11';
+const APP_V = '12';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -314,11 +314,13 @@ async function addAdmin() {
   if (!n) { toast('اكتب الاسم'); return } if (!/^\d{3,12}$/.test(id)) { toast('اكتب الرقم الوظيفي'); return } if (pw.length < 6) { toast('الرقم السري 6 خانات على الأقل'); return }
   try {
     const sec = initializeApp(fbCfg, 'sec' + Date.now()); const sa = getAuth(sec);
-    const cred = await createUserWithEmailAndPassword(sa, idEmail(id), pw);
+    let cred;
+    try { cred = await createUserWithEmailAndPassword(sa, idEmail(id), pw) }
+    catch (e) { if (e && e.code === 'auth/email-already-in-use') { try { cred = await signInWithEmailAndPassword(sa, idEmail(id), pw) } catch (e2) { throw { code: 'old-pw' } } } else throw e }
     await setDoc(doc(db, 'admins', cred.user.uid), { name: n, empId: id, role: $('#admRole').value, at: Date.now(), by: S.me });
     await signOut(sa); toast('تمت إضافة ' + n);
     $('#admName').value = ''; $('#admId').value = ''; $('#admPw').value = '';
-  } catch (e) { console.error(e); toast(e && e.code === 'auth/email-already-in-use' ? 'هذا الرقم الوظيفي مسجل من قبل' : 'تعذر الإضافة') }
+  } catch (e) { console.error(e); toast(e && e.code === 'old-pw' ? 'هذا الرقم كان مسؤول من قبل. اكتب نفس رقمه السري القديم، أو كلمني أمسحه' : 'تعذر الإضافة') }
 }
 async function doLogin() {
   const name = $('#lgName').value.trim();
