@@ -20,10 +20,10 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? m + ' د' : Math.floor(m / 60) + ' س ' + (m % 60) + ' د' };
 const mmss = ms => { const neg = ms < 0; ms = Math.abs(ms); const s = Math.floor(ms / 1000); return (neg ? '+' : '') + String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') };
 const shiftDate = (type, now) => { const d = new Date(now); if (type === 'night' && d.getHours() < 12) d.setDate(d.getDate() - 1); return dayStr(d) };
-const guessType = () => { const h = new Date().getHours(); return h >= 8 && h < 12 ? 'am' : h >= 12 && h < 14 ? 'between' : h >= 14 && h < 23 ? 'pm' : 'night' };
+const guessType = () => { const h = new Date().getHours(); return h >= 8 && h < 14 ? 'am' : h >= 14 && h < 23 ? 'pm' : 'night' };
 const norm = s => String(s || '').trim().toLowerCase();
 const lines = v => v.split('\n').map(x => x.trim()).filter(Boolean);
-const TYPES = ['am', 'between', 'pm', 'night'];
+const TYPES = ['am', 'pm', 'night'];
 const KIND = { normal: 'عادية', pantry: 'بانتري', night: 'نايت فقط' };
 const ST = { active: ['جارية', 'ok'], overdue: ['متأخرة', 'warn'], completed: ['مكتملة', 'ok'], late: ['مكتملة بتأخير', 'warn'], incomplete: ['غير مكتملة', 'bad'], ended: ['انتهى الشفت', 'mute'], between: ['بين الجولات', 'mute'], cr: ['غرفة التحكم', 'ok'], Open: ['Open', 'bad'], 'In Progress': ['In Progress', 'warn'], Closed: ['Closed', 'ok'], Completed: ['Completed', 'ok'], Pending: ['Pending', 'mute'], open: ['مفتوح', 'bad'], closed: ['تم الحل', 'ok'] };
 const pill = s => { const [t, c] = ST[s] || [s, 'mute']; return `<span class="pill ${c}">${esc(t)}</span>` };
@@ -187,7 +187,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '16';
+const APP_V = '17';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -484,7 +484,7 @@ async function printClosing(list) {
 /* ---------- chat ---------- */
 const chatSeen = c => +(LS.get('lp_chat_' + c) || 0);
 const chatUnread = c => (S.chat || []).filter(m => m.ch === c && m.at > chatSeen(c) && m.uid !== S.user?.uid).length;
-const chatCur = () => S.chatCh || myShift()?.type || guessType();
+const chatCur = () => { const t = S.chatCh || myShift()?.type || guessType(); return t === 'between' ? 'am' : t };
 function chatMsgs(c) {
   const L = (S.chat || []).filter(m => m.ch === c); if (!L.length) return '<div class="empty">ابدأ الدردشة مع الشفت</div>';
   let last = '';
