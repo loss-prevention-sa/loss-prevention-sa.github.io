@@ -189,7 +189,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '32';
+const APP_V = '33';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -999,9 +999,9 @@ function taskForm() {
   <div class="field"><label for="tLoc">Location</label><input id="tLoc"></div>
   <div class="field"><label for="tNote">Notes</label><textarea id="tNote"></textarea></div>
   ${photoField('form', [], 'Photos')}
-  <button class="btn" data-act="task-save">Start task</button>`);
+  <button class="btn" data-act="task-save">Log task</button>`);
 }
-async function saveTask() { const f = S.form; if (f.uploading) { toast('Wait for photos to upload'); return } const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, kind: $('#tType').value, location: $('#tLoc').value.trim(), notes: $('#tNote').value.trim(), photos: f.photos, startAt: Date.now(), endAt: null, status: 'In Progress' }; d.type = d.kind; d.shiftType = f.type; delete d.kind; closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'Task started') } catch (e) { } }
+async function saveTask() { const f = S.form; if (f.uploading) { toast('Wait for photos to upload'); return } const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, kind: $('#tType').value, location: $('#tLoc').value.trim(), notes: $('#tNote').value.trim(), photos: f.photos, startAt: Date.now(), endAt: Date.now(), status: 'Completed' }; d.type = d.kind; d.shiftType = f.type; delete d.kind; closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'Task logged') } catch (e) { } }
 function taskDetail(id) {
   const t = S.tasks.find(x => x.id === id); if (!t) return;
   S.form = { kind: 'taskEdit', id, status: t.status, photos: [...(t.photos || [])] };
