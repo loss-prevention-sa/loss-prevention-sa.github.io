@@ -189,7 +189,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '34';
+const APP_V = '35';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -278,7 +278,7 @@ function renderNav() {
   const el = $('#tabs'); if (!el) return;
   const un = TYPES.reduce((n, c) => n + chatUnread(c), 0);
   const CH = ['chat', 'الدردشة' + (un ? ` <b class="nb">${un > 9 ? '9+' : un}</b>` : ''), IC.chat];
-  let t = [['shift', 'الشفت', IC.shield], CH, ['inc', 'الملاحظات', IC.flag], ['task', 'المهام', IC.list]];
+  let t = [['shift', 'الشفت', IC.shield], CH, ['inc', 'الملاحظات والمهام', IC.flag]];
   if (S.role === 'management') t = [['sup', 'الإدارة', IC.grid], CH, ['code', 'الرمز', IC.key]];
   else if (S.isMgr) t.push(['sup', 'الإدارة', IC.grid], ['code', 'الرمز', IC.key]);
   else if (S.isAdmin) t.push(['sup', 'المشرف', IC.grid]);
@@ -586,10 +586,12 @@ function incCard(i) {
 }
 function vInc() {
   const F = { open: x => x.status !== 'Closed', closed: x => x.status === 'Closed', mine: x => x.staff === S.me, all: () => true };
-  const L = S.incidents.filter(F[S.incF] || F.all).slice(0, 80);
-  return `<div class="wrap"><div class="row"><h1 style="font-size:20px">الملاحظات والمشاكل</h1><button class="btn" style="min-height:44px" data-act="new-inc">+ جديدة</button></div>
-  <div class="chips">${[['open', 'المفتوحة'], ['closed', 'المغلقة'], ['mine', 'حقي'], ['all', 'الكل']].map(([k, l]) => `<button class="chip ${S.incF === k ? 'on' : ''}" data-act="incf" data-v="${k}">${l}</button>`).join('')}</div>
-  <div class="list">${L.length ? L.map(incCard).join('') : '<div class="empty">ما فيه ملاحظات هنا</div>'}</div></div>`;
+  const L = S.incF === 'tasks' ? [] : S.incidents.filter(F[S.incF] || F.all).slice(0, 80);
+  const TL = S.incF === 'tasks' ? S.tasks.slice(0, 80) : [];
+  const AS = myAssigned();
+  return `<div class="wrap">${AS.length ? `<button class="item" data-act="go" data-v="task"><span class="tx"><b>مهام من الإدارة</b><span class="mute">اضغط للعرض</span></span><span class="pill warn">${AS.length}</span></button>` : ''}<div class="row"><h1 style="font-size:20px">الملاحظات والمهام</h1><button class="btn" style="min-height:44px" data-act="new-inc">+ جديدة</button></div>
+  <div class="chips">${[['open', 'المفتوحة'], ['closed', 'المغلقة'], ['mine', 'حقي'], ['tasks', 'المهام'], ['all', 'الكل']].map(([k, l]) => `<button class="chip ${S.incF === k ? 'on' : ''}" data-act="incf" data-v="${k}">${l}</button>`).join('')}</div>
+  <div class="list">${S.incF === 'tasks' ? (TL.length ? TL.map(taskCard).join('') : '<div class="empty">ما فيه مهام هنا</div>') : L.length ? L.map(incCard).join('') : '<div class="empty">ما فيه ملاحظات هنا</div>'}</div></div>`;
 }
 const taskCard = t => `<button class="item" data-act="task" data-v="${esc(t.id)}"><span class="tx"><b>${esc(t.type)}${t.urgent && t.status !== 'Completed' ? ' <span class="pill bad">عاجل</span>' : ''}</b>${t.assignedBy ? `<span class="mute">تكليف من ${esc(t.assignedBy)}${t.due ? ' · الموعد ' + esc(t.due.replace('T', ' ')) : ''}</span>` : ''}<span class="mute">${esc(t.location || '')}</span><span class="mute">${esc(t.staff)} · ${tm(t.startAt)} – ${t.endAt ? tm(t.endAt) : 'جارية'}</span></span>${pill(t.status)}</button>`;
 function vTask() {
@@ -945,7 +947,7 @@ async function saveClosing(sh, c) {
   } catch (e) { }
   render();
 }
-const INC_CAT = [['obs', 'ملاحظة'], ['maint', 'صيانة / سلامة'], ['lost', 'مفقودات Lost & Found'], ['injury', 'Code Blue 🔵 إصابة / حالة طبية']];
+const INC_CAT = [['obs', 'ملاحظة'], ['task', 'مهمة'], ['maint', 'صيانة / سلامة'], ['lost', 'مفقودات Lost & Found'], ['injury', 'Code Blue 🔵 إصابة / حالة طبية']];
 function incForm() {
   const sh = myShift(); S.form = { kind: 'inc', cat: 'obs', who: 'guest', own: 'unknown', photos: [], status: 'Open', shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '' };
   const locs = [...new Set(['Lobby', 'B Level', 'Loading Area', 'Clubhouse', 'Control Room', ...(S.cfg.zones || []).flatMap(z => [z.name, ...(z.points || []).map(p => p.name)])])];
@@ -964,14 +966,16 @@ function incForm() {
    <div id="empBox" hidden><div class="choice"><div class="field"><label for="iId">رقمه الوظيفي</label><input id="iId" dir="ltr"></div><div class="field"><label for="iDept">قسمه</label><input id="iDept" list="deptl"><datalist id="deptl">${(S.cfg.depts || []).map(d => `<option value="${esc(d)}">`).join('')}</datalist></div></div></div>
    <div class="field"><label for="iSec">الأمن اللي حضروا</label><input id="iSec" placeholder="مثال: Rayan, Kareem"></div>
    <div class="field"><label for="iOth">حضر من الأقسام الثانية</label><input id="iOth" placeholder="مثال: Eng – Ahmed, Veshnu"></div></div>
+  <div class="field" id="taskBox" hidden><label for="fTType">نوع المهمة</label><select id="fTType">${(S.cfg.taskTypes || []).map(t => `<option>${esc(t)}</option>`).join('')}</select></div>
   <div class="field" id="deptBox"><label for="fDept">القسم المُبلَّغ</label><select id="fDept">${(S.cfg.depts || []).map(d => `<option>${esc(d)}</option>`).join('')}</select></div>
   ${photoField('form', [], 'الصور')}
-  <div class="field"><label for="fAct">الإجراءات المتخذة (إجراء بكل سطر)</label><textarea id="fAct"></textarea></div>
+  <div class="field" id="actBox"><label for="fAct">الإجراءات المتخذة (إجراء بكل سطر)</label><textarea id="fAct"></textarea></div>
   <span class="mute">المُرسِل: ${esc(S.me)} · ${tm(Date.now())}</span>
   <button class="btn" data-act="inc-save">إرسال</button>`);
 }
 async function saveInc() {
   const f = S.form; const desc = $('#fDesc').value.trim();
+  if (f.cat === 'task') { if (f.uploading) { toast('انتظر رفع الصور'); return } const d = { shiftId: f.shiftId, date: f.date, shiftType: f.type, type: $('#fTType').value, staff: S.me, location: [$('#fLoc').value.trim(), $('#fVilla').value.trim() ? 'Villa/Room ' + $('#fVilla').value.trim() : ''].filter(Boolean).join(' – '), notes: desc, photos: f.photos, startAt: Date.now(), endAt: Date.now(), status: 'Completed' }; closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'تم تسجيل المهمة') } catch (e) { } return }
   if (!desc) { toast('اكتب وصف المشكلة'); return } if (f.uploading) { toast('انتظر رفع الصور'); return }
   const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, at: Date.now(), cat: f.cat || 'obs', desc, location: $('#fLoc').value.trim(), villa: $('#fVilla').value.trim(), dept: f.cat === 'injury' ? '' : $('#fDept').value, status: f.status, actions: $('#fAct').value.trim(), photos: f.photos, afterPhotos: [] };
   if (f.cat === 'lost') d.lost = { own: f.own || 'unknown', name: f.own === 'unknown' ? '' : $('#oName').value.trim(), by: $('#oBy').value.trim(), kept: $('#oKept').value.trim() };
@@ -1126,7 +1130,7 @@ const A = {
   'end-shift': () => { const sh = myShift(); if (!sh) return; const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
     confirmSheet('إنهاء الشفت؟', sh.role === 'cr' ? 'غرفة التحكم' : `الجولات المنفذة ${n} من ${sh.roundsRequired}.${curRound(sh) ? ' الجولة الجارية بتنتهي.' : ''}${clLeft ? ' باقي ' + clLeft + ' بند في تشييك الإغلاق ما انشيكت.' : ''}`, 'end-shift-ok', 'إنهاء الشفت', `<div class="field"><label for="esHo">بنود تسليم للشفت الجاي (بند بكل سطر، اختياري)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> سلّمت العهدة كاملة</label>' : ''}`) },
   'end-shift-ok': () => endShift(),
-  'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => { S.form.cat = b.dataset.v; document.querySelectorAll('#catChips .chip').forEach(x => x.classList.toggle('on', x === b)); const inj = b.dataset.v === 'injury'; $('#injBox').hidden = !inj; $('#lostBox').hidden = b.dataset.v !== 'lost'; $('#villaBox').hidden = inj; $('#fLoc').placeholder = inj ? 'وين صارت الإصابة' : ''; $('#deptBox').hidden = inj; $('#fDescL').textContent = inj ? 'وش صار (وصف الإصابة)' : b.dataset.v === 'lost' ? 'وش الغرض اللي انلقى' : 'وصف المشكلة' }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
+  'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => { S.form.cat = b.dataset.v; document.querySelectorAll('#catChips .chip').forEach(x => x.classList.toggle('on', x === b)); const inj = b.dataset.v === 'injury'; $('#injBox').hidden = !inj; $('#lostBox').hidden = b.dataset.v !== 'lost'; $('#villaBox').hidden = inj; $('#fLoc').placeholder = inj ? 'وين صارت الإصابة' : ''; const tk = b.dataset.v === 'task'; $('#taskBox').hidden = !tk; $('#actBox').hidden = tk; $('#deptBox').hidden = inj || tk; $('#fDescL').textContent = tk ? 'وش سويت (اختياري)' : inj ? 'وش صار (وصف الإصابة)' : b.dataset.v === 'lost' ? 'وش الغرض اللي انلقى' : 'وصف المشكلة' }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
   'new-task': () => { if (S.cfg) taskForm() }, 'task-save': () => saveTask(), task: b => taskDetail(b.dataset.v), 'task-upd': () => updTask(), taskf: b => { S.taskF = b.dataset.v; render() },
   'new-ho': () => hoForm(), 'ho-save': () => saveHo(), 'ho-list': () => hoList(),
   'ho-close': b => { const id = b.dataset.v; W(() => updateDoc(doc(db, 'handovers', id), { status: 'closed', closedBy: S.me, closedAt: Date.now() }), 'تم').then(() => { if (S.sheetOpen) hoList() }).catch(() => { }) },

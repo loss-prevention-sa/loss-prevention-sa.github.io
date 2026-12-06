@@ -189,7 +189,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '34';
+const APP_V = '35';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -278,7 +278,7 @@ function renderNav() {
   const el = $('#tabs'); if (!el) return;
   const un = TYPES.reduce((n, c) => n + chatUnread(c), 0);
   const CH = ['chat', 'Chat' + (un ? ` <b class="nb">${un > 9 ? '9+' : un}</b>` : ''), IC.chat];
-  let t = [['shift', 'Shift', IC.shield], CH, ['inc', 'Notes', IC.flag], ['task', 'Tasks', IC.list]];
+  let t = [['shift', 'Shift', IC.shield], CH, ['inc', 'Notes & Tasks', IC.flag]];
   if (S.role === 'management') t = [['sup', 'Management', IC.grid], CH, ['code', 'Code', IC.key]];
   else if (S.isMgr) t.push(['sup', 'Management', IC.grid], ['code', 'Code', IC.key]);
   else if (S.isAdmin) t.push(['sup', 'Supervisor', IC.grid]);
@@ -586,10 +586,12 @@ function incCard(i) {
 }
 function vInc() {
   const F = { open: x => x.status !== 'Closed', closed: x => x.status === 'Closed', mine: x => x.staff === S.me, all: () => true };
-  const L = S.incidents.filter(F[S.incF] || F.all).slice(0, 80);
-  return `<div class="wrap"><div class="row"><h1 style="font-size:20px">Notes & issues</h1><button class="btn" style="min-height:44px" data-act="new-inc">+ New</button></div>
-  <div class="chips">${[['open', 'Open'], ['closed', 'Closed'], ['mine', 'Mine'], ['all', 'All']].map(([k, l]) => `<button class="chip ${S.incF === k ? 'on' : ''}" data-act="incf" data-v="${k}">${l}</button>`).join('')}</div>
-  <div class="list">${L.length ? L.map(incCard).join('') : '<div class="empty">No notes here</div>'}</div></div>`;
+  const L = S.incF === 'tasks' ? [] : S.incidents.filter(F[S.incF] || F.all).slice(0, 80);
+  const TL = S.incF === 'tasks' ? S.tasks.slice(0, 80) : [];
+  const AS = myAssigned();
+  return `<div class="wrap">${AS.length ? `<button class="item" data-act="go" data-v="task"><span class="tx"><b>Tasks from management</b><span class="mute">Tap to view</span></span><span class="pill warn">${AS.length}</span></button>` : ''}<div class="row"><h1 style="font-size:20px">Notes & Tasks</h1><button class="btn" style="min-height:44px" data-act="new-inc">+ New</button></div>
+  <div class="chips">${[['open', 'Open'], ['closed', 'Closed'], ['mine', 'Mine'], ['tasks', 'Tasks'], ['all', 'All']].map(([k, l]) => `<button class="chip ${S.incF === k ? 'on' : ''}" data-act="incf" data-v="${k}">${l}</button>`).join('')}</div>
+  <div class="list">${S.incF === 'tasks' ? (TL.length ? TL.map(taskCard).join('') : '<div class="empty">No tasks here</div>') : L.length ? L.map(incCard).join('') : '<div class="empty">No notes here</div>'}</div></div>`;
 }
 const taskCard = t => `<button class="item" data-act="task" data-v="${esc(t.id)}"><span class="tx"><b>${esc(t.type)}${t.urgent && t.status !== 'Completed' ? ' <span class="pill bad">Urgent</span>' : ''}</b>${t.assignedBy ? `<span class="mute">Assigned by ${esc(t.assignedBy)}${t.due ? ' · due ' + esc(t.due.replace('T', ' ')) : ''}</span>` : ''}<span class="mute">${esc(t.location || '')}</span><span class="mute">${esc(t.staff)} · ${tm(t.startAt)} – ${t.endAt ? tm(t.endAt) : 'In progress'}</span></span>${pill(t.status)}</button>`;
 function vTask() {
@@ -945,7 +947,7 @@ async function saveClosing(sh, c) {
   } catch (e) { }
   render();
 }
-const INC_CAT = [['obs', 'Issue'], ['maint', 'Maintenance / Safety'], ['lost', 'Lost & Found'], ['injury', 'Code Blue 🔵 Injury / Medical']];
+const INC_CAT = [['obs', 'Issue'], ['task', 'Task'], ['maint', 'Maintenance / Safety'], ['lost', 'Lost & Found'], ['injury', 'Code Blue 🔵 Injury / Medical']];
 function incForm() {
   const sh = myShift(); S.form = { kind: 'inc', cat: 'obs', who: 'guest', own: 'unknown', photos: [], status: 'Open', shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '' };
   const locs = [...new Set(['Lobby', 'B Level', 'Loading Area', 'Clubhouse', 'Control Room', ...(S.cfg.zones || []).flatMap(z => [z.name, ...(z.points || []).map(p => p.name)])])];
@@ -964,14 +966,16 @@ function incForm() {
    <div id="empBox" hidden><div class="choice"><div class="field"><label for="iId">Employee ID</label><input id="iId" dir="ltr"></div><div class="field"><label for="iDept">Department</label><input id="iDept" list="deptl"><datalist id="deptl">${(S.cfg.depts || []).map(d => `<option value="${esc(d)}">`).join('')}</datalist></div></div></div>
    <div class="field"><label for="iSec">Security who attended</label><input id="iSec" placeholder="Example: Rayan, Kareem"></div>
    <div class="field"><label for="iOth">Others who attended</label><input id="iOth" placeholder="Example: Eng – Ahmed, Veshnu"></div></div>
+  <div class="field" id="taskBox" hidden><label for="fTType">Task type</label><select id="fTType">${(S.cfg.taskTypes || []).map(t => `<option>${esc(t)}</option>`).join('')}</select></div>
   <div class="field" id="deptBox"><label for="fDept">Reported to</label><select id="fDept">${(S.cfg.depts || []).map(d => `<option>${esc(d)}</option>`).join('')}</select></div>
   ${photoField('form', [], 'Photos')}
-  <div class="field"><label for="fAct">Action taken (one per line)</label><textarea id="fAct"></textarea></div>
+  <div class="field" id="actBox"><label for="fAct">Action taken (one per line)</label><textarea id="fAct"></textarea></div>
   <span class="mute">Sent by: ${esc(S.me)} · ${tm(Date.now())}</span>
   <button class="btn" data-act="inc-save">Send</button>`);
 }
 async function saveInc() {
   const f = S.form; const desc = $('#fDesc').value.trim();
+  if (f.cat === 'task') { if (f.uploading) { toast('Wait for photos to upload'); return } const d = { shiftId: f.shiftId, date: f.date, shiftType: f.type, type: $('#fTType').value, staff: S.me, location: [$('#fLoc').value.trim(), $('#fVilla').value.trim() ? 'Villa/Room ' + $('#fVilla').value.trim() : ''].filter(Boolean).join(' – '), notes: desc, photos: f.photos, startAt: Date.now(), endAt: Date.now(), status: 'Completed' }; closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'Task logged') } catch (e) { } return }
   if (!desc) { toast('Write a description'); return } if (f.uploading) { toast('Wait for photos to upload'); return }
   const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, at: Date.now(), cat: f.cat || 'obs', desc, location: $('#fLoc').value.trim(), villa: $('#fVilla').value.trim(), dept: f.cat === 'injury' ? '' : $('#fDept').value, status: f.status, actions: $('#fAct').value.trim(), photos: f.photos, afterPhotos: [] };
   if (f.cat === 'lost') d.lost = { own: f.own || 'unknown', name: f.own === 'unknown' ? '' : $('#oName').value.trim(), by: $('#oBy').value.trim(), kept: $('#oKept').value.trim() };
@@ -1126,7 +1130,7 @@ const A = {
   'end-shift': () => { const sh = myShift(); if (!sh) return; const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
     confirmSheet('End shift?', sh.role === 'cr' ? 'Control Room' : `Rounds done ${n} of ${sh.roundsRequired}.${curRound(sh) ? ' The current round will end.' : ''}${clLeft ? ' ' + clLeft + ' closing checklist items not checked.' : ''}`, 'end-shift-ok', 'End shift', `<div class="field"><label for="esHo">Handover items for the next shift (one per line, optional)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> Equipment handed over complete</label>' : ''}`) },
   'end-shift-ok': () => endShift(),
-  'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => { S.form.cat = b.dataset.v; document.querySelectorAll('#catChips .chip').forEach(x => x.classList.toggle('on', x === b)); const inj = b.dataset.v === 'injury'; $('#injBox').hidden = !inj; $('#lostBox').hidden = b.dataset.v !== 'lost'; $('#villaBox').hidden = inj; $('#fLoc').placeholder = inj ? 'Where did the injury happen' : ''; $('#deptBox').hidden = inj; $('#fDescL').textContent = inj ? 'What happened (injury description)' : b.dataset.v === 'lost' ? 'What item was found' : 'Description' }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
+  'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => { S.form.cat = b.dataset.v; document.querySelectorAll('#catChips .chip').forEach(x => x.classList.toggle('on', x === b)); const inj = b.dataset.v === 'injury'; $('#injBox').hidden = !inj; $('#lostBox').hidden = b.dataset.v !== 'lost'; $('#villaBox').hidden = inj; $('#fLoc').placeholder = inj ? 'Where did the injury happen' : ''; const tk = b.dataset.v === 'task'; $('#taskBox').hidden = !tk; $('#actBox').hidden = tk; $('#deptBox').hidden = inj || tk; $('#fDescL').textContent = tk ? 'What did you do (optional)' : inj ? 'What happened (injury description)' : b.dataset.v === 'lost' ? 'What item was found' : 'Description' }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
   'new-task': () => { if (S.cfg) taskForm() }, 'task-save': () => saveTask(), task: b => taskDetail(b.dataset.v), 'task-upd': () => updTask(), taskf: b => { S.taskF = b.dataset.v; render() },
   'new-ho': () => hoForm(), 'ho-save': () => saveHo(), 'ho-list': () => hoList(),
   'ho-close': b => { const id = b.dataset.v; W(() => updateDoc(doc(db, 'handovers', id), { status: 'closed', closedBy: S.me, closedAt: Date.now() }), 'Done').then(() => { if (S.sheetOpen) hoList() }).catch(() => { }) },
