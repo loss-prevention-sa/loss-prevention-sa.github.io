@@ -81,9 +81,9 @@ let app, auth, db;
 async function loadConfig() {
   const r = await fetch('firebase-config.txt?v=' + Date.now(), { cache: 'no-store' });
   const t = await r.text();
-  const m = t.match(/\{[\s\S]*?\}/);
+  const m = t.match(/firebaseConfig\s*=\s*(\{[\s\S]*?\})/);
   if (!m) throw new Error('config');
-  const json = m[0].replace(/\/\/.*$/gm, '').replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g, '$1"$2":').replace(/,\s*}/, '}');
+  const json = m[1].replace(/\/\/.*$/gm, '').replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g, '$1"$2":').replace(/,\s*}/, '}');
   return JSON.parse(json);
 }
 
