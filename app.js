@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '46';
+const APP_V = '48';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -439,9 +439,27 @@ function vRound(sh) {
   h += `<div class="grid2"><button class="btn2" data-act="new-ho">+ Handover item</button>${endBtn(sh)}</div></div>`;
   return h;
 }
+const CL_DUR = 90 * 60000;
+const clStart = sh => { if (sh.type !== 'night') return null; const d = parseDay(sh.date); d.setDate(d.getDate() + 1); d.setHours(1, 0, 0, 0); return d.getTime() };
+let AC = null; const unlockAudio = () => { try { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume() } catch (e) { } };
+document.addEventListener('click', unlockAudio, { capture: true });
+function bell() {
+  try { unlockAudio(); const t0 = AC.currentTime; [0, .35, .7].forEach((o, k) => { const g = AC.createGain(), osc = AC.createOscillator(); osc.type = 'sine'; osc.frequency.value = k === 2 ? 1175 : 880; g.gain.setValueAtTime(0.0001, t0 + o); g.gain.exponentialRampToValueAtTime(0.4, t0 + o + .02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + o + .3); osc.connect(g).connect(AC.destination); osc.start(t0 + o); osc.stop(t0 + o + .32) }) } catch (e) { }
+  try { navigator.vibrate && navigator.vibrate([300, 150, 300]) } catch (e) { }
+}
+function clAlarmTick() {
+  const sh = myShift(); if (!sh || !sh.closingList) return; const st = clStart(sh); if (!st || Date.now() < st || Date.now() > st + CL_DUR) return;
+  const k = 'lp_clalarm_' + sh.id; if (LS.get(k)) return; LS.set(k, '1');
+  bell(); S.clOpen = true; S.view = 'shift';
+  try { if (window.Notification && Notification.permission === 'granted') new Notification('Closing checklist', { body: 'Closing checklist time started – you have 1.5 hours', tag: k }) } catch (e) { }
+  if (!S.sheetOpen) render(); toast('Closing checklist time started – you have 1.5 hours');
+}
 function vClosing(sh) {
   const L = sh.closingList; const full = L.filter(a => clAreaDone(sh, a) === a.items.length).length;
-  if (!S.clOpen) return `<button class="item" data-act="cl-toggle"><span class="tx"><b>Closing checklist</b><span class="mute">After restaurants and facilities close · tap to open</span></span><span class="pill ${full === L.length ? 'ok' : full ? 'warn' : 'mute'}">${full} / ${L.length}</span></button>`;
+  const st = clStart(sh);
+  if (st && Date.now() < st && !S.isAdmin) return `<div class="item"><span class="tx"><b>Closing checklist</b><span class="mute">Starts at ${tm(st)} · you’ll get an alert and a bell</span></span><span class="pill mute">${L.length} areas</span></div>`;
+  const tline = st && Date.now() >= st ? (Date.now() < st + CL_DUR ? `<span class="mute">Time left for the checklist: <b data-cldl="${st + CL_DUR}">${hhmm(st + CL_DUR - Date.now())}</b></span>` : `<span class="mute" style="color:var(--bad,#A32D2D)">Checklist time is over (${tm(st + CL_DUR)})</span>`) : '';
+  if (!S.clOpen) return `<button class="item" data-act="cl-toggle"><span class="tx"><b>Closing checklist</b>${tline || '<span class="mute">After restaurants and facilities close · tap to open</span>'}</span><span class="pill ${full === L.length ? 'ok' : full ? 'warn' : 'mute'}">${full} / ${L.length}</span></button>`;
   let h = `<button class="btn2" data-act="cl-toggle">Hide closing checklist</button>`; h += `<div class="hero" style="margin-top:6px"><span class="sub">After making sure all restaurants and facilities are closed</span><div class="row" style="align-items:flex-end"><b style="font-size:20px">Closing checklist</b><b style="font-size:22px">${full} / ${L.length}</b></div><div class="bar"><i style="width:${Math.round(full / L.length * 100)}%"></i></div><span class="sub">Once per shift · areas completed</span></div><div class="list">`;
   h += L.map(a => {
     const d = clAreaDone(sh, a), n = a.items.length; const bad = a.items.some(i => sh.closing?.[i.id]?.ok === false);
@@ -1076,6 +1094,7 @@ function readSettings() {
 /* ---------- shift actions ---------- */
 async function startShift() {
   if (myShift()) return;
+  try { unlockAudio(); if (window.Notification && Notification.permission === 'default') Notification.requestPermission() } catch (e) { }
   const type = S.pickType; const t = S.cfg.shiftTypes[type]; const now = Date.now();
   if (!eqTaker(type, shiftDate(type, now)) && (S.cfg.equipment || []).some((e, i) => !S.equip[i])) { toast('Confirm all equipment items are received'); return }
   const eq = (S.cfg.equipment || []).filter((e, i) => S.equip[i]);
@@ -1108,12 +1127,12 @@ async function endShift() {
   } catch (e) { }
 }
 function openReport(date, type) {
-  S.supDate = date; S.supType = type; const txt = reportText(buildReport(date, type)); const T = S.cfg.shiftTypes?.[type] || {};
+  S.supDate = date; S.supType = type; const txt = reportText(buildReport(date, type)); const mtxt = (txt + '\n\nBest regards,\n' + S.me + '\nLoss Prevention Department\nFour Seasons – Shura Island').split('\n').map(l => '\u200E' + l).join('\n'); const T = S.cfg.shiftTypes?.[type] || {};
   const subj = 'Security Report – ' + fDayE(date) + ' – ' + (T.name || type);
   openSheet(`${head2('Shift report')}<span class="mute">This is the full team shift report. Send it on Outlook to Mr. Turki and Mr. Mohammed, and copy it to the Teams chat.</span>
   <div class="report" id="repText" style="max-height:45vh;overflow:auto">${esc(txt)}</div>
-  <div class="grid2"><button class="btn gold" data-act="rep-copy" data-d="${esc(date)}" data-t="${esc(type)}">Copy (for Teams)</button><a class="btn" href="ms-outlook://compose?to=mohamed.ahmed%40fourseasons.com&cc=turki.alhamdi%40fourseasons.com&subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(txt)}">Outlook</a></div>
-  <a class="btn2" href="mailto:mohamed.ahmed@fourseasons.com?cc=turki.alhamdi%40fourseasons.com&subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(txt)}" style="text-align:center">Email (Mail app)</a>
+  <div class="grid2"><button class="btn gold" data-act="rep-copy" data-d="${esc(date)}" data-t="${esc(type)}">Copy (for Teams)</button><a class="btn" href="ms-outlook://compose?to=mohamed.ahmed%40fourseasons.com&cc=turki.alhamdi%40fourseasons.com&subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(mtxt)}">Outlook</a></div>
+  <a class="btn2" href="mailto:mohamed.ahmed@fourseasons.com?cc=turki.alhamdi%40fourseasons.com&subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(mtxt)}" style="text-align:center">Email (Mail app)</a>
   <div class="grid2"><a class="btn2" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">WhatsApp</a><button class="btn2" data-act="pdf">${IC.dl} PDF</button></div>`);
 }
 
@@ -1240,6 +1259,8 @@ setInterval(() => {
   const el = document.querySelector('[data-deadline]');
   if (el) { const left = +el.dataset.deadline - Date.now(); el.textContent = mmss(left); if (left < 0 && !el.style.color) { el.style.color = '#E9C77B'; const tl = $('#tl'); if (tl) tl.textContent = 'Time exceeded' } }
   const se = document.querySelector('[data-shend]'); if (se) se.textContent = hhmm(+se.dataset.shend - Date.now());
+  const cd = document.querySelector('[data-cldl]'); if (cd) cd.textContent = hhmm(+cd.dataset.cldl - Date.now());
+  clAlarmTick();
   if (S.view === 'code') tickCode();
   if (S.view === 'sup' && S.sup === 'board' && !S.sheetOpen && Date.now() - lastSup > 30000 && !['SELECT', 'INPUT'].includes(document.activeElement?.tagName)) { lastSup = Date.now(); render() }
 }, 250);
