@@ -1,0 +1,808 @@
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import { getAuth, onAuthStateChanged, signInAnonymously, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, onSnapshot, collection, query, orderBy, limit, where, writeBatch } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
+/* ================= helpers ================= */
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const LS = { get(k) { try { return localStorage.getItem(k) } catch (e) { return null } }, set(k, v) { try { localStorage.setItem(k, v) } catch (e) { } } };
+const fT = new Intl.DateTimeFormat('ar-u-nu-latn', { hour: 'numeric', minute: '2-digit' });
+const fD = new Intl.DateTimeFormat('ar-u-nu-latn-ca-gregory', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const fTe = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+const fDe = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
+const tm = ms => ms ? fT.format(new Date(ms)) : '—';
+const tme = ms => ms ? fTe.format(new Date(ms)) : '—';
+const dayStr = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const parseDay = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d) };
+const fDay = s => fD.format(parseDay(s));
+const fDayE = s => fDe.format(parseDay(s));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? m + ' د' : Math.floor(m / 60) + ' س ' + (m % 60) + ' د' };
+const mmss = ms => { const neg = ms < 0; ms = Math.abs(ms); const s = Math.floor(ms / 1000); return (neg ? '+' : '') + String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') };
+const shiftDate = (type, now) => { const d = new Date(now); if (type === 'night' && d.getHours() < 12) d.setDate(d.getDate() - 1); return dayStr(d) };
+const guessType = () => { const h = new Date().getHours(); return h >= 8 && h < 12 ? 'am' : h >= 12 && h < 14 ? 'between' : h >= 14 && h < 23 ? 'pm' : 'night' };
+const norm = s => String(s || '').trim().toLowerCase();
+const lines = v => v.split('\n').map(x => x.trim()).filter(Boolean);
+const TYPES = ['am', 'between', 'pm', 'night'];
+const KIND = { normal: 'عادية', pantry: 'بانتري', night: 'نايت فقط' };
+const ST = { active: ['جارية', 'ok'], overdue: ['متأخرة', 'warn'], completed: ['مكتملة', 'ok'], late: ['مكتملة بتأخير', 'warn'], incomplete: ['غير مكتملة', 'bad'], ended: ['انتهى الشفت', 'mute'], between: ['بين الجولات', 'mute'], cr: ['غرفة التحكم', 'ok'], Open: ['Open', 'bad'], 'In Progress': ['In Progress', 'warn'], Closed: ['Closed', 'ok'], Completed: ['Completed', 'ok'], Pending: ['Pending', 'mute'], open: ['مفتوح', 'bad'], closed: ['تم الحل', 'ok'] };
+const pill = s => { const [t, c] = ST[s] || [s, 'mute']; return `<span class="pill ${c}">${esc(t)}</span>` };
+const SHIELD = (w = 30) => `<svg width="${w}" height="${Math.round(w * 54 / 46)}" viewBox="0 0 46 54" fill="none" aria-hidden="true"><path d="M23 2l19 7v15c0 13-8.5 23-19 27C12.5 47 4 37 4 24V9z" stroke="#B8934F" stroke-width="2.5" stroke-linejoin="round"/><rect x="15" y="24" width="16" height="13" rx="2" fill="#B8934F"/><path d="M18 24v-4a5 5 0 0 1 10 0v4" stroke="#B8934F" stroke-width="2.5"/><circle cx="23" cy="30" r="1.8" fill="#F5F1EA"/></svg>`;
+const IC = {
+  check: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
+  alert: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="7" x2="12" y2="13"/><line x1="12" y1="17" x2="12" y2="17.5"/></svg>',
+  dash: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="8" y1="12" x2="16" y2="12"/></svg>',
+  play: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+  shield: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg>',
+  flag: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4h11l-2 4 2 4H5"/></svg>',
+  list: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>',
+  grid: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+  key: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3"/></svg>',
+  dl: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'
+};
+
+/* ================= defaults ================= */
+const P = (zid, names) => names.map((n, i) => ({ id: zid + '-' + (i + 1), name: n }));
+const DEFAULT_CFG = {
+  shiftTypes: {
+    am: { label: 'AM', name: 'Morning Shift', hours: '08:00 AM – 04:00 PM', rounds: 3, minutes: 60 },
+    between: { label: 'Between', name: 'Between Shift', hours: '12:00 PM – 08:00 PM', rounds: 3, minutes: 60 },
+    pm: { label: 'PM', name: 'PM Shift', hours: '02:00 PM – 11:00 PM', rounds: 3, minutes: 60 },
+    night: { label: 'Night', name: 'Night Shift', hours: '11:00 PM – 08:00 AM', rounds: 4, minutes: 60 }
+  },
+  staff: ['Alaa', 'Zain', 'Rawan', 'Noor', 'Amira', 'Ahmed', 'Mohamed', 'Rayan', 'Kareem', 'Faris', 'Ammar', 'Samer', 'Jumanna', 'Judy', 'Ziad', 'Muhannad', 'Basil', 'Faisal', 'Naif', 'Saleh'],
+  equipment: ['Phones', 'Keys', 'Room key cards', 'Door access cards', 'Walkie-talkies'],
+  taskTypes: ['Door Programming', 'Safety Box Inspection', 'Access Control', 'Key Management', 'Fire Extinguisher Inspection', 'First Aid Inspection', 'CCTV Observations', 'Work Permit Inspection', 'Maintenance Follow-up', 'Card Programming', 'Lost & Found', 'Buggy License', 'Evacuation Drill', 'Other'],
+  depts: ['Engineering', 'Housekeeping', 'IT', 'F&B', 'Front Office', 'RSG', 'Other'],
+  zones: [
+    { id: 'v100', name: 'Villas 100', kind: 'normal', points: P('v100', ['Villas 100 – Point 1', 'Villas 100 – Point 2', 'Villas 100 – Point 3']) },
+    { id: 'v200', name: 'Villas 200', kind: 'normal', points: P('v200', ['Villas 200 – Point 1', 'Villas 200 – Point 2', 'Villas 200 – Point 3']) },
+    { id: 'v300', name: 'Villas 300', kind: 'normal', points: P('v300', ['Villas 300 – Point 1', 'Villas 300 – Point 2', 'Villas 300 – Point 3', 'Villas 300 – Point 4']) },
+    { id: 'v400', name: 'Villas 400', kind: 'normal', points: P('v400', ['Villas 400 – Point 1', 'Villas 400 – Point 2', 'Villas 400 – Point 3']) },
+    { id: 'beach', name: 'Beach Areas', kind: 'normal', points: P('beach', ['Beach – Point 1', 'Beach – Point 2', 'Beach – Point 3']) },
+    { id: 'spiaggia', name: 'Spiaggia', kind: 'normal', points: P('spiaggia', ['Spiaggia Pool', 'Spiaggia Bar', 'Spiaggia Kitchen Back Door']) },
+    { id: 'club', name: 'Clubhouse', kind: 'normal', points: P('club', ['Clubhouse Restaurant', 'Clubhouse Basement']) },
+    { id: 'kids', name: 'Kids Club', kind: 'normal', points: P('kids', ['Kids Club Pantry Door', 'Kids Club Office Door']) },
+    { id: 'fitness', name: 'Fitness Center', kind: 'normal', points: P('fitness', ['Fitness Center Main Door', 'Fitness Center Side Door']) },
+    { id: 'lobby', name: 'Lobby', kind: 'normal', points: P('lobby', ['Lobby']) },
+    { id: 'tennis', name: 'Tennis Shop', kind: 'normal', points: P('tennis', ['Tennis Shop']) },
+    { id: 'gate', name: 'Gate', kind: 'normal', points: P('gate', ['Gate']) },
+    { id: 'eng', name: 'Engineering Department', kind: 'normal', points: P('eng', ['Engineering – Point 1', 'Engineering – Point 2']) },
+    { id: 'pantry', name: 'Service Building Pantries', kind: 'pantry', points: P('pantry', ['Pantry 7001', 'Pantry 7003', 'Pantry 7004', 'Pantry 7101', 'Pantry 7104', 'Pantry 7105', 'Pantry 7106', 'Pantry 7107']) },
+    { id: 'rest', name: 'Restaurants', kind: 'night', points: P('rest', ['Spiaggia Restaurant', 'Main Kitchen', 'Restaurant 3']) },
+    { id: 'spa', name: 'Spa', kind: 'night', points: P('spa', ['Spa']) },
+    { id: 'blevel', name: 'B Level', kind: 'night', points: P('blevel', ['B Level – Corridors', 'B Level – Staff Areas']) },
+    { id: 'loading', name: 'Loading Area', kind: 'night', points: P('loading', ['Loading Area']) }
+  ]
+};
+
+/* ================= firebase ================= */
+let app, auth, db;
+async function loadConfig() {
+  const r = await fetch('firebase-config.txt?v=' + Date.now(), { cache: 'no-store' });
+  const t = await r.text();
+  const m = t.match(/\{[\s\S]*?\}/);
+  if (!m) throw new Error('config');
+  const json = m[0].replace(/\/\/.*$/gm, '').replace(/([{,]\s*)([A-Za-z_]\w*)\s*:/g, '$1"$2":').replace(/,\s*}/, '}');
+  return JSON.parse(json);
+}
+
+const S = {
+  mode: 'loading', user: null, isAdmin: false, me: '', member: null, req: null, loginMsg: '', loginBusy: false,
+  cfg: null, cfgReady: false, shifts: [], incidents: [], tasks: [], handovers: [],
+  members: [], requests: [], blocked: [], admins: [], secret: null, loginLog: [],
+  view: LS.get('lp_view') || 'shift', sup: 'board', startStep: 'type', pickType: guessType(), pickRole: 'patrol', equip: {},
+  openZ: null, incF: 'open', taskF: 'mine', supDate: shiftDate(guessType(), Date.now()), supType: guessType(),
+  ck: null, form: null, sheetOpen: false, canWrite: true
+};
+let unsubs = [];
+const clearSubs = () => { unsubs.forEach(u => { try { u() } catch (e) { } }); unsubs = [] };
+
+function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2800) }
+async function W(fn, ok) { try { const r = await fn(); if (ok) toast(ok); return r } catch (e) { console.error(e); toast(e && e.code === 'permission-denied' ? 'ما عندك صلاحية لهذي العملية' : 'تعذر الحفظ، حاول مرة ثانية'); throw e } }
+
+/* ================= shift helpers ================= */
+const pts = sh => (sh.zones || []).flatMap(z => (z.points || []).map(p => ({ id: p.id, name: p.name, zone: z.name, zid: z.id, kind: z.kind })));
+const key = (n, id) => 'r' + n + '_' + id;
+const doneIn = (sh, n, checks) => pts(sh).filter(p => (checks || sh.checks || {})[key(n, p.id)]).length;
+const curRound = sh => { const r = (sh.rounds || []).at(-1); return r && r.status === 'active' ? r : null };
+const rStat = (sh, r) => r.status === 'active' ? (Date.now() > r.startAt + sh.minutes * 60000 ? 'overdue' : 'active') : r.status;
+const myShift = () => S.shifts.find(s => s.staffUid === S.user?.uid && !s.endAt);
+const zonesFor = type => (S.cfg?.zones || []).filter(z => z.kind !== 'night' || type === 'night');
+const openHandovers = () => S.handovers.filter(h => h.status === 'open');
+
+/* ================= photos ================= */
+const photoCache = new Map();
+async function compress(file) {
+  const bmp = await createImageBitmap(file);
+  const tryEnc = (max, q) => { const sc = Math.min(1, max / Math.max(bmp.width, bmp.height)); const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q) };
+  let d = tryEnc(1280, 0.62); if (d.length > 850000) d = tryEnc(960, 0.5); if (d.length > 850000) d = tryEnc(720, 0.45);
+  return d;
+}
+async function savePhoto(file) {
+  const data = await compress(file);
+  const ref = await addDoc(collection(db, 'photos'), { data, at: Date.now(), by: S.me });
+  photoCache.set(ref.id, data);
+  return ref.id;
+}
+const imgTag = (id, cls = '', alt = 'صورة مرفقة') => `<img class="${cls}" alt="${alt}" data-ph="${esc(id)}">`;
+function hydrate(root = document) {
+  root.querySelectorAll('img[data-ph]:not([src])').forEach(async im => {
+    const id = im.dataset.ph;
+    if (photoCache.has(id)) { im.src = photoCache.get(id); return }
+    try { const s = await getDoc(doc(db, 'photos', id)); if (s.exists()) { photoCache.set(id, s.data().data); document.querySelectorAll(`img[data-ph="${CSS.escape(id)}"]`).forEach(x => x.src = s.data().data) } } catch (e) { }
+  });
+}
+async function photoData(id) { if (photoCache.has(id)) return photoCache.get(id); try { const s = await getDoc(doc(db, 'photos', id)); if (s.exists()) { photoCache.set(id, s.data().data); return s.data().data } } catch (e) { } return null }
+
+/* ================= TOTP-style code (every 5 s) ================= */
+const STEP = 5000;
+let hmacKey = null, hmacFor = null;
+async function getKey() {
+  const k = S.secret?.k; if (!k) return null;
+  if (hmacFor === k && hmacKey) return hmacKey;
+  const raw = Uint8Array.from(atob(k), c => c.charCodeAt(0));
+  hmacKey = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']); hmacFor = k; return hmacKey;
+}
+async function codeAt(step) {
+  const key = await getKey(); if (!key) return null;
+  const buf = new ArrayBuffer(8); const dv = new DataView(buf); dv.setUint32(0, Math.floor(step / 4294967296)); dv.setUint32(4, step >>> 0);
+  const h = new Uint8Array(await crypto.subtle.sign('HMAC', key, buf)); const o = h[19] & 15;
+  const n = (((h[o] & 127) << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) % 1000000;
+  return String(n).padStart(6, '0');
+}
+async function ensureSecret() {
+  if (S.secret?.k) return;
+  const raw = crypto.getRandomValues(new Uint8Array(20));
+  await setDoc(doc(db, 'secret', 'totp'), { k: btoa(String.fromCharCode(...raw)), at: Date.now() });
+}
+const processing = new Set();
+async function processRequests() {
+  if (!S.isAdmin || !S.secret?.k) return;
+  for (const r of S.requests) {
+    if (r.status !== 'pending' || processing.has(r.id + r.at)) continue;
+    processing.add(r.id + r.at);
+    const nowStep = Math.floor(Date.now() / STEP);
+    const valid = []; for (let s = nowStep - 4; s <= nowStep; s++) valid.push(await codeAt(s));
+    const staff = (S.cfg?.staff || []).find(n => norm(n) === norm(r.name));
+    const blocked = staff && S.blocked.some(b => b.id === norm(staff));
+    const okCode = valid.includes(r.code);
+    const fresh = Date.now() - (r.at || 0) < 120000;
+    let status = 'rejected', why = 'رمز خطأ';
+    if (!staff) why = 'اسم غير مسجل'; else if (blocked) why = 'مطرود'; else if (!fresh) why = 'طلب قديم'; else if (okCode) { status = 'approved'; why = 'بالرمز الصحيح' }
+    try {
+      const b = writeBatch(db);
+      if (status === 'approved') b.set(doc(db, 'members', r.id), { name: staff, active: true, joinedAt: Date.now(), approvedBy: S.me });
+      b.update(doc(db, 'requests', r.id), { status });
+      await b.commit();
+      S.loginLog.unshift({ name: r.name, status, why, at: Date.now() }); S.loginLog = S.loginLog.slice(0, 12);
+      if (S.view === 'code' && !S.sheetOpen) render();
+    } catch (e) { console.error(e) }
+  }
+}
+
+/* ================= auth & data ================= */
+async function boot() {
+  let cfg;
+  try { cfg = await loadConfig() } catch (e) { $('#root').innerHTML = `<div class="wrap"><div class="card"><b>الموقع لسه ما تجهز</b><span class="mute">ملف إعدادات قاعدة البيانات ناقص.</span></div></div>`; return }
+  app = initializeApp(cfg);
+  auth = getAuth(app);
+  try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }) } catch (e) { db = initializeFirestore(app, {}) }
+  onAuthStateChanged(auth, onUser);
+}
+
+function onUser(u) {
+  clearSubs(); S.user = u; S.isAdmin = false; S.member = null; S.cfgReady = false;
+  if (!u) { S.mode = 'login'; render(); return }
+  if (u.isAnonymous) {
+    S.mode = 'login';
+    unsubs.push(onSnapshot(doc(db, 'members', u.uid), s => {
+      const m = s.exists() ? s.data() : null; S.member = m;
+      if (m && m.active) { if (S.mode !== 'app') { S.me = m.name; S.mode = 'app'; startData() } }
+      else { if (S.mode === 'app') { clearData(); S.loginMsg = m ? 'تم إيقاف دخولك من المسؤول.' : '' } S.mode = 'login'; render() }
+    }, () => { S.mode = 'login'; render() }));
+    unsubs.push(onSnapshot(doc(db, 'requests', u.uid), s => {
+      S.req = s.exists() ? s.data() : null;
+      if (S.mode === 'login') { if (S.req?.status === 'rejected') { S.loginBusy = false; S.loginMsg = 'الاسم أو الرمز غير صحيح. اطلب رمز جديد وحاول مرة ثانية.' } render() }
+    }, () => { }));
+    render();
+  } else {
+    S.mode = 'checking'; render();
+    (async () => {
+      let ok = norm(u.email) === 'baselbadawood17@gmail.com', name = u.displayName || u.email;
+      try { const a = await getDoc(doc(db, 'admins', u.email)); if (a.exists()) { ok = true; name = a.data().name || name } } catch (e) { }
+      if (!ok) { S.mode = 'notadmin'; render(); return }
+      S.isAdmin = true; S.me = name; S.mode = 'app'; startData();
+    })();
+  }
+}
+let dataSubs = [];
+function clearData() { dataSubs.forEach(u => { try { u() } catch (e) { } }); dataSubs = [] }
+function startData() {
+  clearData();
+  const sub = (q, fn) => dataSubs.push(onSnapshot(q, fn, e => console.warn(e)));
+  sub(doc(db, 'config', 'main'), s => { S.cfg = s.exists() ? s.data() : null; S.cfgReady = true; rer() });
+  sub(query(collection(db, 'shifts'), orderBy('startAt', 'desc'), limit(300)), s => { S.shifts = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
+  sub(query(collection(db, 'incidents'), orderBy('at', 'desc'), limit(300)), s => { S.incidents = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
+  sub(query(collection(db, 'tasks'), orderBy('startAt', 'desc'), limit(300)), s => { S.tasks = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
+  sub(query(collection(db, 'handovers'), orderBy('at', 'desc'), limit(300)), s => { S.handovers = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
+  if (S.isAdmin) {
+    sub(collection(db, 'members'), s => { S.members = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
+    sub(collection(db, 'blocked'), s => { S.blocked = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
+    sub(collection(db, 'admins'), s => { S.admins = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
+    sub(doc(db, 'secret', 'totp'), s => { S.secret = s.exists() ? s.data() : null; if (!S.secret) ensureSecret().catch(() => { }); processRequests() });
+    sub(query(collection(db, 'requests'), where('status', '==', 'pending')), s => { S.requests = s.docs.map(d => ({ ...d.data(), id: d.id })); processRequests() });
+  }
+  render();
+}
+const rer = () => { if (!S.sheetOpen) render(); else renderNav() };
+
+/* ================= render ================= */
+function render() {
+  const root = $('#root');
+  if (S.mode === 'loading' || S.mode === 'checking') { root.innerHTML = loginShell(`<span class="mute">جاري التحميل…</span>`); return }
+  if (S.mode === 'login') { root.innerHTML = vLogin(); return }
+  if (S.mode === 'notadmin') { root.innerHTML = loginShell(`<b>هذا الحساب غير مسجل كمسؤول</b><span class="mute">${esc(S.user?.email || '')}</span><button class="btn" data-act="logout">تسجيل خروج</button>`); return }
+  let body;
+  if (!S.cfgReady) body = `<div class="wrap"><div class="card"><span class="mute">جاري التحميل…</span></div></div>`;
+  else if (S.view === 'inc') body = vInc();
+  else if (S.view === 'task') body = vTask();
+  else if (S.view === 'sup' && S.isAdmin) body = vSup();
+  else if (S.view === 'code' && S.isAdmin) body = vCode();
+  else body = vShift();
+  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${S.isAdmin ? '<span class="pill mute">مسؤول</span>' : ''}</div></div></header><main>${body}</main><nav class="tabs" aria-label="الأقسام"><div class="in" id="tabs"></div></nav>`;
+  renderNav(); hydrate();
+}
+function renderNav() {
+  const el = $('#tabs'); if (!el) return;
+  const t = [['shift', 'الشفت', IC.shield], ['inc', 'الملاحظات', IC.flag], ['task', 'المهام', IC.list]];
+  if (S.isAdmin) t.push(['sup', 'المشرف', IC.grid], ['code', 'الرمز', IC.key]);
+  el.innerHTML = t.map(([v, l, i]) => `<button data-act="go" data-v="${v}" class="${S.view === v ? 'on' : ''}" aria-current="${S.view === v ? 'page' : 'false'}">${i}<span>${l}</span></button>`).join('');
+}
+const loginShell = inner => `<div class="login"><div class="frame"><div class="mark"><div class="rule"><i></i>${SHIELD(46)}<i></i></div><h1 class="wordmark serif">LOSS PREVENTION</h1></div><div style="display:flex;flex-direction:column;gap:14px;flex:1">${inner}</div></div></div>`;
+function vLogin() {
+  const waiting = S.loginBusy && S.req?.status === 'pending';
+  const slow = waiting && Date.now() - (S.req.at || 0) > 20000;
+  return loginShell(`<h2 style="font-size:19px">تسجيل الدخول</h2>
+  ${S.loginMsg ? `<div class="note">${esc(S.loginMsg)}</div>` : ''}
+  <div class="field"><label for="lgName">اسم المستخدم</label><input id="lgName" dir="ltr" autocomplete="username" autocapitalize="words" value="${esc(LS.get('lp_name') || '')}"></div>
+  <div class="field"><label for="lgD0">رمز الدخول</label><div class="digits">${[0, 1, 2, 3, 4, 5].map(i => `<input id="lgD${i}" inputmode="numeric" maxlength="1" aria-label="رقم ${i + 1}" data-dg="${i}" autocomplete="one-time-code">`).join('')}</div></div>
+  <span class="mute">اطلب الرمز من المسؤول. يتغير كل 5 ثواني، فاكتبه على طول.</span>
+  ${waiting ? `<div class="note">${slow ? 'ما وصل رد… تأكد إن المسؤول فاتح صفحة الرمز، وحاول مرة ثانية.' : 'جاري التحقق…'}</div>` : ''}
+  <div style="flex:1"></div>
+  <button class="btn" data-act="login" ${S.loginBusy && !slow ? 'disabled' : ''}>دخول</button>
+  <span class="mute" style="text-align:center">بعد الدخول تظل مسجّل على هذا الجهاز</span>
+  <button class="btn2" data-act="glogin" style="border:0;background:none;color:var(--goldInk)">دخول المسؤول</button>`);
+}
+async function doLogin() {
+  const name = $('#lgName').value.trim();
+  const code = [0, 1, 2, 3, 4, 5].map(i => $('#lgD' + i).value.trim()).join('');
+  if (!name) { toast('اكتب اسم المستخدم'); return }
+  if (!/^\d{6}$/.test(code)) { toast('اكتب الرمز كامل (6 أرقام)'); return }
+  LS.set('lp_name', name);
+  S.loginBusy = true; S.loginMsg = ''; render();
+  try {
+    if (!auth.currentUser) await signInAnonymously(auth);
+    await setDoc(doc(db, 'requests', auth.currentUser.uid), { name, code, at: Date.now(), status: 'pending' });
+    setTimeout(() => { if (S.mode === 'login') render() }, 21000);
+  } catch (e) { console.error(e); S.loginBusy = false; S.loginMsg = 'تعذر الاتصال، تأكد من الإنترنت.'; render() }
+}
+async function googleLogin() {
+  const p = new GoogleAuthProvider();
+  try { if (auth.currentUser?.isAnonymous) await signOut(auth); await signInWithPopup(auth, p) }
+  catch (e) { if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) await signInWithRedirect(auth, p); else if (e.code !== 'auth/popup-closed-by-user') toast('تعذر الدخول') }
+}
+
+function cfgMissing() {
+  return `<div class="wrap"><div class="card"><b>النظام لسه ما تجهز</b><span class="mute">المسؤول يجهز الموظفين والمناطق والنقاط.</span>${S.isAdmin ? '<button class="btn" data-act="seed">تجهيز الإعدادات الأساسية</button>' : ''}</div></div>`;
+}
+
+/* ---------- shift ---------- */
+function vShift() {
+  if (!S.cfg) return cfgMissing();
+  const sh = myShift();
+  if (!sh) return S.startStep === 'handover' ? vHandoverIn() : vStart();
+  return sh.role === 'cr' ? vCR(sh) : vRound(sh);
+}
+function vStart() {
+  const T = S.cfg.shiftTypes || {};
+  const t = T[S.pickType] || {};
+  const np = zonesFor(S.pickType).reduce((a, z) => a + (z.points || []).length, 0);
+  const night = (S.cfg.zones || []).filter(z => z.kind === 'night').map(z => z.name);
+  return `<div class="wrap">
+  <div class="hero"><span class="sub">${new Date().getHours() < 12 ? 'صباح الخير' : 'مساء الخير'}</span><b style="font-size:24px">${esc(S.me)}</b><span class="sub">${esc(fD.format(new Date()))}</span></div>
+  <h1 style="font-size:18px">اختر الشفت</h1>
+  ${TYPES.map(k => `<button class="opt ${S.pickType === k ? 'on' : ''}" data-act="ptype" data-v="${k}" aria-pressed="${S.pickType === k}"><span style="display:flex;flex-direction:column"><b>${esc(T[k]?.name || k)}</b><span class="mute" dir="ltr" style="text-align:right">${esc(T[k]?.hours || '')}</span></span><span class="dot"></span></button>`).join('')}
+  <span class="lbl">مكانك في الشفت</span>
+  <div class="chips"><button class="chip ${S.pickRole === 'patrol' ? 'on' : ''}" data-act="prole" data-v="patrol">دوريات</button><button class="chip ${S.pickRole === 'cr' ? 'on' : ''}" data-act="prole" data-v="cr">غرفة التحكم (CR)</button></div>
+  ${S.pickType === 'night' && night.length && S.pickRole === 'patrol' ? `<div class="note">شفت النايت يضيف نقاط إضافية: ${esc(night.join('، '))}</div>` : ''}
+  ${S.pickRole === 'patrol' ? `<div class="grid3"><div class="stat"><b>${t.rounds || 0}</b><span>جولات</span></div><div class="stat"><b>${np}</b><span>نقطة بالجولة</span></div><div class="stat"><b>${t.minutes || 0}</b><span>دقيقة للجولة</span></div></div>` : ''}
+  <button class="btn" data-act="next-start">التالي</button></div>`;
+}
+function vHandoverIn() {
+  const H = openHandovers(); const eq = S.cfg.equipment || [];
+  return `<div class="wrap">
+  <div class="hero"><span class="sub">${esc(S.cfg.shiftTypes[S.pickType]?.name || '')} · ${S.pickRole === 'cr' ? 'غرفة التحكم' : 'دوريات'}</span><b style="font-size:22px">استلام الشفت</b></div>
+  <div class="row"><h2 style="font-size:16px">بنود التسليم المفتوحة</h2>${H.length ? `<span class="pill bad">${H.length} مفتوحة</span>` : '<span class="pill ok">لا يوجد</span>'}</div>
+  ${H.map(hoCard).join('')}
+  ${eq.length ? `<h2 style="font-size:16px">استلام العهدة</h2><div class="grid2">${eq.map((e, i) => `<label class="check card" style="padding:8px 12px;flex-direction:row"><input type="checkbox" data-eq="${i}" ${S.equip[i] ? 'checked' : ''}> ${esc(e)}</label>`).join('')}</div>` : ''}
+  <div class="row" style="flex-wrap:nowrap"><button class="btn2" style="flex:1" data-act="back-start">رجوع</button><button class="btn" style="flex:2" data-act="start">${IC.play} استلمت · ابدأ الشفت</button></div></div>`;
+}
+const hoCard = h => `<div class="card" style="gap:8px"><b style="font-size:15px">${esc(h.text)}</b><span class="mute" style="font-size:12px">${esc(h.by)} · ${esc(S.cfg?.shiftTypes?.[h.type]?.label || '')} · ${tm(h.at)} · ${esc(h.date ? fDay(h.date) : '')}</span>${h.status === 'open' ? `<button class="btn2" data-act="ho-close" data-v="${esc(h.id)}" style="background:var(--okBg);color:var(--okInk);border-color:var(--okBg)">تم الحل</button>` : `<span class="mute" style="font-size:12px">تم الحل: ${esc(h.closedBy || '')} · ${tm(h.closedAt)}</span>`}</div>`;
+
+function shiftHead(sh, extra) {
+  return `<div class="row"><span class="sub">${esc(sh.typeLabel)} · بدأ ${tm(sh.startAt)}</span>${extra || ''}</div>`;
+}
+function vRound(sh) {
+  const r = curRound(sh); const Pp = pts(sh); const n = r ? r.n : (sh.rounds || []).length;
+  const done = r ? doneIn(sh, r.n) : 0; const pct = Pp.length ? Math.round(done / Pp.length * 100) : 0;
+  const left = r ? r.startAt + sh.minutes * 60000 - Date.now() : 0;
+  const H = openHandovers();
+  let h = `<div class="wrap"><div class="hero">${shiftHead(sh, `<span class="pill" style="background:#3A352C;color:#F5F1EA">الجولة ${r ? r.n : Math.min(n + 1, sh.roundsRequired)} من ${sh.roundsRequired}</span>`)}`;
+  if (r) h += `<div class="row" style="align-items:flex-end"><div style="display:flex;flex-direction:column"><span class="sub" id="tl">${left < 0 ? 'تجاوزت الوقت المحدد' : 'الوقت المتبقي للجولة'}</span><span class="big" data-deadline="${r.startAt + sh.minutes * 60000}" style="${left < 0 ? 'color:#E9C77B' : ''}">${mmss(left)}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end"><b style="font-size:26px">${done} / ${Pp.length}</b><span class="sub">نقطة مكتملة</span></div></div><div class="bar"><i style="width:${pct}%"></i></div>`;
+  else h += `<b style="font-size:20px">${n >= sh.roundsRequired ? 'أكملت كل الجولات المطلوبة' : 'لا توجد جولة جارية'}</b><span class="sub">الجولات المنتهية: ${n} من ${sh.roundsRequired}</span>`;
+  h += `</div>`;
+  if (H.length) h += `<button class="item" data-act="ho-list"><span class="tx"><b>بنود التسليم المفتوحة</b><span class="mute">اضغط للعرض</span></span><span class="pill bad">${H.length}</span></button>`;
+  if (r) {
+    h += `<h2 style="font-size:16px">المناطق</h2><div class="list">` + (sh.zones || []).map(z => {
+      const zp = z.points || []; const d = zp.filter(p => sh.checks?.[key(r.n, p.id)]).length;
+      const bad = zp.some(p => sh.checks?.[key(r.n, p.id)]?.ok === false);
+      const cls = d === zp.length ? 'ok' : d ? 'warn' : 'mute'; const open = S.openZ === z.id;
+      return `<div class="zone"><button class="zh" data-act="zone" data-v="${esc(z.id)}" aria-expanded="${open}"><span class="badge ${cls}">${d === zp.length ? IC.check : d ? IC.alert : IC.dash}</span><span class="nm"><b>${esc(z.name)}</b><span>${z.kind !== 'normal' ? KIND[z.kind] + ' · ' : ''}${d === zp.length ? 'مكتملة' : d ? 'باقي ' + (zp.length - d) : 'لم تبدأ'}${bad ? ' · فيها ملاحظة' : ''}</span></span><b class="mute">${d}/${zp.length}</b></button>${open ? `<div class="pts">${zp.map(p => { const c = sh.checks?.[key(r.n, p.id)]; return `<button class="pt" data-act="pt" data-v="${esc(p.id)}"><span>${esc(p.name)}</span>${c ? (c.ok ? `<span class="pill ok">${tm(c.at)}</span>` : `<span class="pill bad">ملاحظة · ${tm(c.at)}</span>`) : '<span class="pill mute">تشييك</span>'}</button>` }).join('')}</div>` : ''}</div>`;
+    }).join('') + `</div>`;
+    h += `<div class="row" style="flex-wrap:nowrap"><button class="btn2" style="flex:1" data-act="end-round">إنهاء الجولة</button><button class="btn2 btn-bad" data-act="new-inc">+ ملاحظة</button></div>`;
+  } else {
+    if (n < sh.roundsRequired) h += `<button class="btn" data-act="start-round">${IC.play} ابدأ الجولة ${n + 1}</button>`;
+    else h += `<button class="btn2" data-act="start-round">جولة إضافية</button>`;
+    if (n) h += `<div class="card"><b>الجولات</b>${(sh.rounds || []).map(x => `<div class="row"><span>الجولة ${x.n} · ${tm(x.startAt)} – ${tm(x.endAt)}</span><span>${doneIn(sh, x.n)}/${Pp.length} ${pill(x.status)}</span></div>`).join('')}</div>`;
+    h += `<button class="btn2 btn-bad" data-act="new-inc">+ ملاحظة / مشكلة</button>`;
+  }
+  h += `<div class="grid2"><button class="btn2" data-act="new-ho">+ بند تسليم</button><button class="btn2" data-act="end-shift">إنهاء الشفت</button></div></div>`;
+  return h;
+}
+function vCR(sh) {
+  const cr = sh.cr || {}; const lb = cr.lobby || {}; const H = openHandovers();
+  return `<div class="wrap"><div class="hero">${shiftHead(sh)}<b style="font-size:22px">غرفة التحكم · Control Room</b></div>
+  ${H.length ? `<button class="item" data-act="ho-list"><span class="tx"><b>بنود التسليم المفتوحة</b><span class="mute">اضغط للعرض</span></span><span class="pill bad">${H.length}</span></button>` : ''}
+  <span class="lbl">حالة الشفت</span>
+  <div class="chips"><button class="chip ${(cr.code || 'none') === 'none' ? 'on' : ''}" data-act="crcode" data-v="none">لا يوجد</button><button class="chip y ${cr.code === 'yellow' ? 'on' : ''}" data-act="crcode" data-v="yellow">Code Yellow</button><button class="chip r ${cr.code === 'red' ? 'on' : ''}" data-act="crcode" data-v="red">Code Red</button></div>
+  <span class="lbl">سجل الكاميرات والإنذارات</span>
+  <div class="card" style="gap:8px">${(cr.log || []).length ? cr.log.map(l => `<div class="row" style="flex-wrap:nowrap;align-items:flex-start"><span class="mute" style="flex:none;width:64px">${tm(l.at)}</span><span style="flex:1">${esc(l.text)}</span></div>`).join('') : '<span class="mute">لا يوجد</span>'}
+   <div class="field"><label for="crText">إضافة</label><textarea id="crText" placeholder="مثال: مراجعة كاميرات Spiaggia بخصوص الثلاجة رقم 5"></textarea></div><button class="btn2" data-act="crlog">+ إضافة للسجل</button></div>
+  <span class="lbl">أرقام اللوبي</span>
+  <div class="grid3">${[['occ', 'الإشغال %'], ['rooms', 'الغرف'], ['inh', 'النزلاء'], ['arr', 'الوصول'], ['dep', 'المغادرة']].map(([k, l]) => `<div class="field"><label for="lb-${k}" style="font-size:12px">${l}</label><input id="lb-${k}" inputmode="decimal" value="${esc(lb[k] ?? '')}"></div>`).join('')}</div>
+  <button class="btn2" data-act="crlobby">حفظ أرقام اللوبي</button>
+  <div class="grid2"><button class="btn2 btn-bad" data-act="new-inc">+ ملاحظة</button><button class="btn2" data-act="new-ho">+ بند تسليم</button></div>
+  <button class="btn2" data-act="end-shift">إنهاء الشفت</button></div>`;
+}
+
+/* ---------- incidents & tasks ---------- */
+function incCard(i) {
+  return `<button class="item" data-act="inc" data-v="${esc(i.id)}">${i.photos?.[0] ? imgTag(i.photos[0], 'thumb') : '<span class="thumb"></span>'}<span class="tx"><b>${esc(i.desc || 'بدون وصف')}</b><span class="mute">${esc([i.location, i.villa ? 'فيلا ' + i.villa : ''].filter(Boolean).join(' · '))}</span><span class="mute">${esc(i.staff)} · ${tm(i.at)} · ${esc(i.dept || '')}</span></span>${pill(i.status)}</button>`;
+}
+function vInc() {
+  const F = { open: x => x.status !== 'Closed', closed: x => x.status === 'Closed', mine: x => x.staff === S.me, all: () => true };
+  const L = S.incidents.filter(F[S.incF] || F.all).slice(0, 80);
+  return `<div class="wrap"><div class="row"><h1 style="font-size:20px">الملاحظات والمشاكل</h1><button class="btn" style="min-height:44px" data-act="new-inc">+ جديدة</button></div>
+  <div class="chips">${[['open', 'المفتوحة'], ['closed', 'المغلقة'], ['mine', 'حقي'], ['all', 'الكل']].map(([k, l]) => `<button class="chip ${S.incF === k ? 'on' : ''}" data-act="incf" data-v="${k}">${l}</button>`).join('')}</div>
+  <div class="list">${L.length ? L.map(incCard).join('') : '<div class="empty">ما فيه ملاحظات هنا</div>'}</div></div>`;
+}
+const taskCard = t => `<button class="item" data-act="task" data-v="${esc(t.id)}"><span class="tx"><b>${esc(t.type)}</b><span class="mute">${esc(t.location || '')}</span><span class="mute">${esc(t.staff)} · ${tm(t.startAt)} – ${t.endAt ? tm(t.endAt) : 'جارية'}</span></span>${pill(t.status)}</button>`;
+function vTask() {
+  const F = { mine: x => x.staff === S.me, open: x => x.status !== 'Completed', all: () => true };
+  const L = S.tasks.filter(F[S.taskF] || F.all).slice(0, 80);
+  return `<div class="wrap"><div class="row"><h1 style="font-size:20px">المهام</h1><button class="btn" style="min-height:44px" data-act="new-task">+ مهمة</button></div>
+  <div class="chips">${[['mine', 'مهامي'], ['open', 'الجارية'], ['all', 'الكل']].map(([k, l]) => `<button class="chip ${S.taskF === k ? 'on' : ''}" data-act="taskf" data-v="${k}">${l}</button>`).join('')}</div>
+  <div class="list">${L.length ? L.map(taskCard).join('') : '<div class="empty">ما فيه مهام هنا</div>'}</div></div>`;
+}
+
+/* ---------- supervisor ---------- */
+function group(date = S.supDate, type = S.supType) {
+  const G = S.shifts.filter(s => s.date === date && s.type === type).sort((a, b) => a.startAt - b.startAt);
+  const ids = new Set(G.map(s => s.id));
+  const inc = S.incidents.filter(i => ids.has(i.shiftId));
+  const tsk = S.tasks.filter(t => ids.has(t.shiftId));
+  const hov = S.handovers.filter(h => ids.has(h.shiftId));
+  return { G, inc, tsk, hov, ids };
+}
+const staffStatus = s => s.endAt ? 'ended' : s.role === 'cr' ? 'cr' : (curRound(s) ? rStat(s, curRound(s)) : 'between');
+function missed(G) { const out = []; for (const s of G) for (const r of s.rounds || []) { const st = rStat(s, r); if (st !== 'incomplete' && st !== 'overdue') continue; for (const p of pts(s)) if (!s.checks?.[key(r.n, p.id)]) out.push({ s: s.staff, n: r.n, p }) } return out }
+function pointStats(G, kind) {
+  const m = new Map();
+  for (const s of G) for (const z of s.zones || []) { if (kind && z.kind !== kind) continue; for (const p of z.points || []) { const k = z.id + '|' + p.id; if (!m.has(k)) m.set(k, { zone: z.name, kind: z.kind, name: p.name, n: 0, exp: 0, last: null, iss: [] }); const o = m.get(k); for (const r of s.rounds || []) { o.exp++; const c = s.checks?.[key(r.n, p.id)]; if (c) { o.n++; if (!c.ok) o.iss.push(c); if (!o.last || c.at > o.last.at) o.last = { ...c } } } } }
+  return [...m.values()];
+}
+function supFilters() {
+  const T = S.cfg?.shiftTypes || {};
+  return `<div class="filters"><label>التاريخ<input type="date" id="supDate" value="${esc(S.supDate)}"></label><label>الشفت<select id="supType">${TYPES.map(k => `<option value="${k}" ${S.supType === k ? 'selected' : ''}>${esc(T[k]?.name || k)}</option>`).join('')}</select></label></div>`;
+}
+function vSup() {
+  if (!S.cfg) return cfgMissing();
+  const tabs = [['board', 'اللوحة'], ['report', 'التقرير'], ['staff', 'الموظفين'], ['settings', 'الإعدادات']];
+  const head = `<div class="subtabs">${tabs.map(([k, l]) => `<button class="chip ${S.sup === k ? 'on' : ''}" data-act="sup" data-v="${k}">${l}</button>`).join('')}</div>`;
+  let b;
+  if (S.sup === 'report') b = vReport(); else if (S.sup === 'staff') b = vStaff(); else if (S.sup === 'settings') b = vSettingsHint(); else b = vBoard();
+  return `<div class="wrap wide">${head}${b}</div>`;
+}
+function vBoard() {
+  const { G, inc, tsk, hov } = group(); const T = S.cfg.shiftTypes || {};
+  let req = 0, fin = 0, chk = 0, exp = 0, bad = 0;
+  for (const s of G) { if (s.role === 'cr') continue; req += s.roundsRequired; const Pn = pts(s).length; for (const r of s.rounds || []) { const st = rStat(s, r); if (st === 'completed' || st === 'late') fin++; if (st === 'late' || st === 'incomplete' || st === 'overdue') bad++; exp += Pn; chk += doneIn(s, r.n) } }
+  const M = missed(G), PA = pointStats(G, 'pantry'), CR = G.filter(s => s.role === 'cr');
+  return `<div class="row"><div style="display:flex;flex-direction:column"><h1 style="font-size:clamp(22px,3vw,28px)">${esc(T[S.supType]?.name || '')} · ${esc(fDay(S.supDate))}</h1><span class="mute" dir="ltr" style="text-align:right">${esc(T[S.supType]?.hours || '')}</span></div><button class="btn" data-act="sup" data-v="report">${IC.dl} التقرير</button></div>
+  ${supFilters()}
+  <div class="kpis"><div class="kpi"><span>موظفين بالشفت</span><b>${G.length}</b></div><div class="kpi"><span>جولات منتهية / مطلوبة</span><b>${fin} / ${req}</b></div><div class="kpi"><span>تغطية النقاط</span><b>${exp ? Math.round(chk / exp * 100) : 0}%</b></div><div class="kpi"><span>جولات متأخرة أو ناقصة</span><b style="color:${bad ? 'var(--warnInk)' : 'inherit'}">${bad}</b></div><div class="kpi"><span>مشاكل مفتوحة</span><b style="color:${inc.some(i => i.status !== 'Closed') ? 'var(--bad)' : 'inherit'}">${inc.filter(i => i.status !== 'Closed').length}</b></div></div>
+  <section class="card" style="padding:8px 0"><h2 style="font-size:17px;padding:8px 16px">الموظفين والجولات</h2>
+  ${G.length ? `<table class="stack"><thead><tr><th>الموظف</th><th>الشفت</th><th>الجولات</th><th>الجولة الحالية</th><th>الوقت</th><th>الحالة</th></tr></thead><tbody>${G.map(s => { const r = curRound(s); const Pn = pts(s).length; return `<tr><td data-l="الموظف"><b>${esc(s.staff)}</b></td><td class="n" data-l="الشفت">${tm(s.startAt)} – ${s.endAt ? tm(s.endAt) : 'جاري'}</td><td class="n" data-l="الجولات">${s.role === 'cr' ? '—' : (s.rounds || []).filter(x => x.status !== 'active').length + ' / ' + s.roundsRequired}</td><td class="n" data-l="الجولة الحالية">${r ? `ج${r.n}: ${doneIn(s, r.n)} / ${Pn}` : '—'}</td><td class="n" data-l="الوقت">${r ? dur(Date.now() - r.startAt) : '—'}</td><td data-l="الحالة">${pill(staffStatus(s))}</td></tr>` }).join('')}</tbody></table>` : '<div class="empty">ما أحد بدأ هذا الشفت</div>'}</section>
+  <div class="two">
+   <section class="card"><h2 style="font-size:17px">نقاط لم يتم المرور عليها</h2>${M.length ? M.slice(0, 40).map(m => `<div class="note row"><b>${esc(m.p.name)}</b><span>${esc(m.s)} · ج${m.n}</span></div>`).join('') : '<span class="mute">لا يوجد</span>'}</section>
+   <section class="card"><h2 style="font-size:17px">حالة أبواب البانتري</h2>${PA.length ? PA.map(o => `<div class="row"><span>${esc(o.name)}</span>${o.last ? (o.last.ok ? `<span class="pill ok">مقفل · ${tm(o.last.at)}</span>` : `<span class="pill bad">مفتوح/مشكلة · ${tm(o.last.at)}</span>`) : '<span class="pill mute">لم يُفحص</span>'}</div>`).join('') : '<span class="mute">لا يوجد</span>'}</section>
+  </div>
+  <div class="two">
+   <section class="card"><h2 style="font-size:17px">غرفة التحكم</h2>${CR.length ? CR.map(s => { const c = s.cr || {}; const lb = c.lobby || {}; return `<div style="display:flex;flex-direction:column;gap:6px"><div class="row"><b>${esc(s.staff)}</b>${c.code === 'red' ? '<span class="pill bad">Code Red</span>' : c.code === 'yellow' ? '<span class="pill warn">Code Yellow</span>' : '<span class="pill ok">لا يوجد</span>'}</div>${(c.log || []).map(l => `<span class="mute">${tm(l.at)} · ${esc(l.text)}</span>`).join('')}<span class="mute">الإشغال ${esc(lb.occ ?? '—')}% · الغرف ${esc(lb.rooms ?? '—')} · النزلاء ${esc(lb.inh ?? '—')} · الوصول ${esc(lb.arr ?? '—')} · المغادرة ${esc(lb.dep ?? '—')}</span></div>` }).join('') : '<span class="mute">ما أحد سجل في غرفة التحكم</span>'}</section>
+   <section class="card"><h2 style="font-size:17px">بنود التسليم</h2>${hov.length ? hov.map(hoCard).join('') : '<span class="mute">لا يوجد</span>'}</section>
+  </div>
+  <div class="two">
+   <section class="card"><h2 style="font-size:17px">الملاحظات والمشاكل</h2><div class="list">${inc.length ? inc.map(incCard).join('') : '<span class="mute">لا يوجد</span>'}</div></section>
+   <section class="card"><h2 style="font-size:17px">المهام</h2><div class="list">${tsk.length ? tsk.map(taskCard).join('') : '<span class="mute">لا يوجد</span>'}</div></section>
+  </div>`;
+}
+
+/* ---------- report ---------- */
+const SLE = { completed: 'completed', late: 'completed late', incomplete: 'incomplete', active: 'in progress', overdue: 'overdue' };
+function buildReport(date = S.supDate, type = S.supType) {
+  const { G, inc, tsk, hov } = group(date, type); const T = S.cfg.shiftTypes[type] || {};
+  const out = []; const L = (t, o = {}) => out.push({ t, ...o });
+  const patrol = G.filter(s => s.role !== 'cr'), CR = G.filter(s => s.role === 'cr');
+  L('Security Patrolling Report', { b: 1, h: 1 });
+  L('Date: ' + fDayE(date));
+  L('Shift: ' + (T.name || type) + ' (' + (T.hours || '') + ')');
+  L('Security Officers: ' + ([...new Set(patrol.map(s => s.staff))].join(' – ') || '—'));
+  if (CR.length) L('Control Room: ' + [...new Set(CR.map(s => s.staff))].join(' – '));
+  L('');
+  let n = 1;
+  L(n++ + '. Control Room', { b: 1 });
+  if (!CR.length) L('No Control Room entries were recorded.');
+  for (const s of CR) {
+    const c = s.cr || {};
+    L(c.code === 'red' ? 'Code Red was reported during the shift.' : c.code === 'yellow' ? 'Code Yellow was reported during the shift.' : 'No alarms, Code Yellow or Code Red incidents were reported.');
+    for (const l of c.log || []) L('• ' + tme(l.at) + ' – ' + l.text);
+    const lb = c.lobby || {}; const parts = [['Occ', lb.occ != null && lb.occ !== '' ? lb.occ + '%' : null], ['Rooms', lb.rooms], ['In-house', lb.inh], ['Arr', lb.arr], ['Dep', lb.dep]].filter(x => x[1] != null && x[1] !== '');
+    if (parts.length) L(parts.map(x => x[0] + ': ' + x[1]).join(' | '));
+  }
+  L('');
+  L(n++ + '. Patrolling', { b: 1 });
+  if (!patrol.length) L('No patrols were recorded.');
+  for (const s of patrol) {
+    const R = s.rounds || []; const Pn = pts(s).length;
+    L(s.staff + ': ' + R.filter(r => r.status !== 'active').length + ' / ' + s.roundsRequired + ' rounds (' + R.map(r => 'R' + r.n + ' ' + tme(r.startAt) + '–' + (r.endAt ? tme(r.endAt) : '…') + ' ' + doneIn(s, r.n) + '/' + Pn + ' ' + SLE[rStat(s, r)]).join('; ') + ')');
+  }
+  const all = pointStats(patrol); const tot = all.reduce((a, o) => a + o.n, 0), exp = all.reduce((a, o) => a + o.exp, 0);
+  if (exp) L('Points checked: ' + tot + ' / ' + exp);
+  const pan = pointStats(patrol, 'pantry');
+  if (pan.length) { const openP = pan.filter(o => o.last && !o.last.ok), un = pan.filter(o => !o.last); if (!openP.length && !un.length) L('All pantry doors were found closed and secured.'); for (const o of openP) L('• ' + o.name + ' found open / not secured' + (o.last.note ? ' – ' + o.last.note : ''), { photos: o.last.photo ? [o.last.photo] : [] }); if (un.length) L('Pantry points not checked: ' + un.map(o => o.name).join(', ')) }
+  const nt = pointStats(patrol, 'night'); if (nt.length) { const ok = nt.filter(o => o.n === o.exp && o.exp).length; L('Night points (Restaurants, Spa, B Level, Loading Area): ' + ok + ' / ' + nt.length + ' fully checked.') }
+  const obs = all.filter(o => o.kind !== 'pantry').flatMap(o => o.iss.map(c => ({ o, c })));
+  if (obs.length) { L('Observations:'); for (const { o, c } of obs) L('• ' + o.name + (c.note ? ': ' + c.note : '') + ' (' + tme(c.at) + ', ' + c.by + ')', { photos: c.photo ? [c.photo] : [] }) }
+  const M = missed(patrol); if (M.length) L('Points not checked: ' + M.map(m => m.p.name + ' (R' + m.n + ', ' + m.s + ')').join(', '));
+  L('');
+  L(n++ + '. Tasks', { b: 1 });
+  if (!tsk.length) L('No tasks recorded.');
+  for (const t of tsk) L('• ' + t.type + (t.location ? ' – ' + t.location : '') + ': ' + t.status + ' (' + t.staff + ', ' + tme(t.startAt) + (t.endAt ? '–' + tme(t.endAt) : '') + ')' + (t.notes ? '. ' + t.notes : ''), { photos: t.photos || [] });
+  L('');
+  L(n++ + '. Notes & Incidents', { b: 1 });
+  if (!inc.length) L('No incidents or notes recorded.');
+  for (const i of inc) L('• ' + i.desc + (i.location ? ' – ' + i.location : '') + (i.villa ? ' (Villa ' + i.villa + ')' : '') + '. Reported to ' + (i.dept || '—') + '. Status: ' + i.status + ' (' + i.staff + ', ' + tme(i.at) + ')' + (i.actions ? '. Action: ' + i.actions : ''), { photos: [...(i.photos || []), ...(i.afterPhotos || [])] });
+  L('');
+  L(n++ + '. Handover', { b: 1 });
+  if (!hov.length) L('No new handover items.');
+  for (const h of hov) L('• ' + h.text + (h.status === 'closed' ? ' (resolved)' : ''));
+  const stillOpen = openHandovers().filter(h => !hov.includes(h)); for (const h of stillOpen) L('• (open from earlier) ' + h.text);
+  const eqAll = G.length && G.every(s => s.equipOut); if (eqAll && (S.cfg.equipment || []).length) L((S.cfg.equipment || []).join(', ') + ' were handed over properly.');
+  return out;
+}
+const reportText = r => r.map(x => x.t).join('\n');
+function vReport() {
+  const r = buildReport(); const txt = reportText(r);
+  return `${supFilters()}<div class="report" id="repText">${esc(txt)}</div>
+  <div class="grid3"><button class="btn gold" data-act="copy">نسخ</button><a class="btn" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">واتساب</a><button class="btn2" data-act="pdf">${IC.dl} PDF</button></div>`;
+}
+function loadJs(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s) }) }
+async function makePdf(btn) {
+  btn.disabled = true; const old = btn.innerHTML; btn.textContent = 'جاري التجهيز…';
+  try {
+    if (!window.jspdf) await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+    await Promise.all([document.fonts.load('400 24px "IBM Plex Sans Arabic"'), document.fonts.load('700 24px "IBM Plex Sans Arabic"'), document.fonts.load('700 40px "Cormorant Garamond"')]);
+    const rep = buildReport();
+    const Wd = 1240, Hd = 1754, M = 90, FW = Wd - 2 * M, pages = []; let ctx, y;
+    const F = (sz, b) => `${b ? 700 : 400} ${sz}px "IBM Plex Sans Arabic", sans-serif`;
+    const page = () => { const c = document.createElement('canvas'); c.width = Wd; c.height = Hd; ctx = c.getContext('2d'); ctx.fillStyle = '#F5F1EA'; ctx.fillRect(0, 0, Wd, Hd); ctx.strokeStyle = '#B8934F'; ctx.lineWidth = 3; ctx.strokeRect(36, 36, Wd - 72, Hd - 72); ctx.textBaseline = 'top'; pages.push(c); y = M };
+    const need = h => { if (y + h > Hd - M - 30) { page(); return true } return false };
+    const wrap = (t, w, f) => { ctx.font = f; const ws = String(t ?? '').split(/\s+/); const o = []; let l = ''; for (const x of ws) { const tt = l ? l + ' ' + x : x; if (ctx.measureText(tt).width > w && l) { o.push(l); l = x } else l = tt } o.push(l); return o };
+    const isAr = s => /[؀-ۿ]/.test(s);
+    page();
+    ctx.font = '700 46px "Cormorant Garamond", serif'; ctx.fillStyle = '#141414'; ctx.textAlign = 'center'; ctx.fillText('LOSS PREVENTION', Wd / 2, y); y += 62;
+    ctx.fillStyle = '#B8934F'; ctx.fillRect(Wd / 2 - 160, y, 320, 2); y += 28; ctx.textAlign = 'left';
+    for (const ln of rep) {
+      if (!ln.t) { y += 14; continue }
+      const sz = ln.h ? 30 : ln.b ? 24 : 20; const f = F(sz, ln.b);
+      for (const l of wrap(ln.t, FW, f)) { need(sz * 1.55); ctx.font = f; ctx.fillStyle = ln.b ? '#141414' : '#2A2620'; if (isAr(l)) { ctx.direction = 'rtl'; ctx.textAlign = 'right'; ctx.fillText(l, Wd - M, y) } else { ctx.direction = 'ltr'; ctx.textAlign = 'left'; ctx.fillText(l, M, y) } y += sz * 1.55 }
+      if (ln.b && !ln.h) { ctx.fillStyle = '#B8934F'; ctx.fillRect(M, y, FW, 2); y += 10 }
+      if (ln.photos && ln.photos.length) {
+        let x = M; const w = 250, h = 188;
+        for (const id of ln.photos) { const d = await photoData(id); if (!d) continue; const im = new Image(); im.src = d; await im.decode().catch(() => { }); if (x + w > Wd - M) { x = M; y += h + 12 } need(h + 12); const s = Math.max(w / im.width, h / im.height), sw = w / s, sh2 = h / s; ctx.drawImage(im, (im.width - sw) / 2, (im.height - sh2) / 2, sw, sh2, x, y, w, h); x += w + 12 }
+        y += h + 14;
+      }
+    }
+    pages.forEach((c, i) => { const g = c.getContext('2d'); g.font = F(15, false); g.fillStyle = '#5A5346'; g.textAlign = 'left'; g.direction = 'ltr'; g.fillText('Loss Prevention · ' + fDayE(S.supDate), M, Hd - 70); g.textAlign = 'right'; g.fillText('Page ' + (i + 1) + ' of ' + pages.length, Wd - M, Hd - 70) });
+    const { jsPDF } = window.jspdf; const pdf = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
+    pages.forEach((c, i) => { if (i) pdf.addPage(); pdf.addImage(c.toDataURL('image/jpeg', 0.85), 'JPEG', 0, 0, 595.28, 841.89) });
+    pdf.save(`Loss-Prevention-${S.supType}-${S.supDate}.pdf`);
+  } catch (e) { console.error(e); toast('تعذر إنشاء الملف') }
+  btn.disabled = false; btn.innerHTML = old;
+}
+
+/* ---------- staff & admins ---------- */
+function vStaff() {
+  const byName = new Map(); for (const m of S.members) { if (!byName.has(m.name)) byName.set(m.name, []); byName.get(m.name).push(m) }
+  const names = [...byName.keys()].sort();
+  const owner = norm(S.user?.email) === 'baselbadawood17@gmail.com';
+  return `<div class="row"><h1 style="font-size:20px">الموظفين المسجلين</h1><span class="mute">${names.length} موظف</span></div>
+  <div class="list">${names.length ? names.map(n => { const ms = byName.get(n); const act = ms.filter(m => m.active); const blk = S.blocked.some(b => b.id === norm(n)); return `<div class="item"><span class="badge mute">${esc(n.slice(0, 1))}</span><span class="tx"><b>${esc(n)}</b><span class="mute">${act.length ? act.length + ' جهاز · دخل ' + tm(act[0].joinedAt) + ' ' + fD.format(new Date(act[0].joinedAt)) : 'لا يوجد جهاز فعّال'}</span></span>${blk ? '<span class="pill mute">مطرود</span>' : `<button class="btn2 btn-bad" data-act="kick" data-v="${esc(n)}">طرد</button>`}</div>` }).join('') : '<div class="empty">ما أحد سجل دخول بعد</div>'}</div>
+  ${S.blocked.length ? `<h2 style="font-size:17px">المطرودين</h2><div class="list">${S.blocked.map(b => `<div class="item"><span class="tx"><b>${esc(b.name || b.id)}</b><span class="mute">طرده ${esc(b.by || '')} · ${tm(b.at)}</span></span><button class="btn2" data-act="unblock" data-v="${esc(b.id)}">إرجاع</button></div>`).join('')}</div>` : ''}
+  <h2 style="font-size:17px">المسؤولين</h2>
+  <div class="list"><div class="item"><span class="tx"><b>baselbadawood17@gmail.com</b><span class="mute">المالك</span></span></div>${S.admins.map(a => `<div class="item"><span class="tx"><b>${esc(a.name || '')}</b><span class="mute" dir="ltr" style="text-align:right">${esc(a.id)}</span></span>${owner ? `<button class="btn2 btn-bad" data-act="adm-del" data-v="${esc(a.id)}">حذف</button>` : ''}</div>`).join('')}</div>
+  ${owner ? `<div class="card"><b>إضافة مسؤول</b><span class="mute">يدخل بحساب قوقل حقه من "دخول المسؤول".</span><div class="field"><label for="admName">الاسم</label><input id="admName" placeholder="Mr. Mohammed"></div><div class="field"><label for="admEmail">إيميل قوقل</label><input id="admEmail" type="email" dir="ltr"></div><button class="btn" data-act="adm-add">إضافة</button></div>` : ''}
+  <button class="btn2" data-act="logout">تسجيل خروج</button>`;
+}
+async function kick(name) {
+  const ms = S.members.filter(m => m.name === name);
+  const b = writeBatch(db);
+  ms.forEach(m => b.update(doc(db, 'members', m.id), { active: false, kickedAt: Date.now(), kickedBy: S.me }));
+  b.set(doc(db, 'blocked', norm(name)), { name, at: Date.now(), by: S.me });
+  await W(() => b.commit(), 'تم طرد ' + name);
+}
+
+/* ---------- code screen ---------- */
+function vCode() {
+  return `<div class="wrap"><div class="row"><div style="display:flex;flex-direction:column"><span class="mute">للمسؤولين فقط</span><h1 style="font-size:22px">رمز دخول الموظفين</h1></div></div>
+  <div class="codebox"><span class="code" id="codeNow">${S.secret?.k ? '••• •••' : 'جاري التجهيز'}</span><div class="bar" style="width:100%"><i id="codeBar" style="width:100%"></i></div><span style="color:#CFC3AE;font-size:14px" id="codeLeft">يتغير كل 5 ثواني</span></div>
+  <span class="mute">اعرض الرمز للموظف وهو جنبك، وخل هذي الصفحة مفتوحة لين يدخل. الموظف يكتب اسمه مثل ما هو في قائمة الموظفين.</span>
+  <h2 style="font-size:16px">آخر عمليات الدخول</h2>
+  <div class="list">${S.loginLog.length ? S.loginLog.map(l => `<div class="item"><span class="tx"><b>${esc(l.name)}</b><span class="mute">${tm(l.at)} · ${esc(l.why)}</span></span>${l.status === 'approved' ? '<span class="pill ok">تم الدخول</span>' : '<span class="pill bad">مرفوض</span>'}</div>`).join('') : '<div class="empty">لا يوجد بعد</div>'}</div></div>`;
+}
+let lastStep = -1;
+async function tickCode() {
+  const el = $('#codeNow'); if (!el || !S.secret?.k) return;
+  const now = Date.now(); const step = Math.floor(now / STEP); const ms = STEP - (now % STEP);
+  if (step !== lastStep || el.textContent.includes('•')) { lastStep = step; const c = await codeAt(step); if (c) el.textContent = c.slice(0, 3) + ' ' + c.slice(3) }
+  const bar = $('#codeBar'); if (bar) bar.style.width = (ms / STEP * 100) + '%';
+  const lf = $('#codeLeft'); if (lf) lf.textContent = 'يتغير بعد ' + Math.ceil(ms / 1000) + ' ثواني';
+}
+
+/* ================= sheets ================= */
+function openSheet(h) { $('#sheetBody').innerHTML = h; $('#sheet').hidden = false; S.sheetOpen = true; hydrate($('#sheetBody')); const f = $('#sheetBody').querySelector('h2'); if (f) { f.tabIndex = -1; f.focus() } }
+function closeSheet() { $('#sheet').hidden = true; S.sheetOpen = false; S.ck = null; S.form = null; $('#sheetBody').innerHTML = ''; render() }
+const head2 = t => `<div class="row"><h2 style="font-size:20px">${t}</h2><button class="btn2" data-act="close">إغلاق</button></div>`;
+const photoField = (name, ids, label) => `<span class="lbl">${label}</span><div class="photos" id="ph-${name}">${(ids || []).map(id => imgTag(id)).join('')}<label class="addph">+ صورة<input type="file" accept="image/*" capture="environment" data-up="${name}"></label></div>`;
+function refreshPhotos(name, ids) { const el = $('#ph-' + name); if (!el) return; el.querySelectorAll('img').forEach(i => i.remove()); const add = el.querySelector('.addph'); for (const id of ids) { const im = document.createElement('img'); im.alt = 'صورة مرفقة'; im.dataset.ph = id; el.insertBefore(im, add) } hydrate(el) }
+
+function openCheck(pid) {
+  const sh = myShift(); const r = sh && curRound(sh); if (!r) return;
+  const p = pts(sh).find(x => x.id === pid); if (!p) return;
+  const ex = sh.checks?.[key(r.n, pid)];
+  S.ck = { pid, ok: ex ? ex.ok : true, photo: ex?.photo || null };
+  const pan = p.kind === 'pantry';
+  openSheet(`<div class="row"><div style="display:flex;flex-direction:column"><span class="mute">${esc(p.zone)} · الجولة ${r.n}</span><h2 style="font-size:20px">${esc(p.name)}</h2></div><button class="btn2" data-act="close">إغلاق</button></div>
+  <span class="lbl">${pan ? 'حالة باب البانتري' : 'الحالة'}</span>
+  <div class="choice"><button class="ok ${S.ck.ok ? 'on' : ''}" data-act="ck" data-v="1">${pan ? 'مقفل ومؤمّن' : 'سليم'}</button><button class="bad ${S.ck.ok ? '' : 'on'}" data-act="ck" data-v="0">${pan ? 'مفتوح / فيه مشكلة' : 'فيه ملاحظة'}</button></div>
+  <div class="field"><label for="ckNote">ملاحظة</label><textarea id="ckNote" placeholder="${pan ? 'مثال: الباب مفتوح وتم قفله' : 'اكتب الملاحظة إن وجدت'}">${esc(ex?.note || '')}</textarea></div>
+  ${photoField('ck', S.ck.photo ? [S.ck.photo] : [], 'صورة (إلزامية عند وجود مشكلة)')}
+  <div id="ckIncBox" ${S.ck.ok ? 'hidden' : ''}><label class="check"><input type="checkbox" id="ckInc"> سجّلها كمشكلة وبلّغ قسم</label><div class="field"><label for="ckDept">القسم</label><select id="ckDept">${(S.cfg.depts || []).map(d => `<option>${esc(d)}</option>`).join('')}</select></div></div>
+  <span class="mute">يُسجَّل الوقت واسمك تلقائياً</span>
+  <button class="btn" data-act="ck-save">تأكيد التشييك</button>`);
+}
+async function saveCheck() {
+  const sh = myShift(); const r = sh && curRound(sh); const c = S.ck; if (!r || !c) return;
+  const note = $('#ckNote').value.trim();
+  if (c.uploading) { toast('انتظر رفع الصورة'); return }
+  if (!c.ok && !c.photo) { toast('أرفق صورة للمشكلة'); return }
+  const mkInc = !c.ok && $('#ckInc')?.checked; const dept = $('#ckDept')?.value || '';
+  const p = pts(sh).find(x => x.id === c.pid);
+  const rec = { at: Date.now(), ok: c.ok, note, photo: c.photo || null, by: S.me };
+  const k = key(r.n, c.pid); const ref = doc(db, 'shifts', sh.id);
+  S.sheetOpen = false; $('#sheet').hidden = true; S.ck = null;
+  try {
+    await W(() => updateDoc(ref, { ['checks.' + k]: rec }));
+    if (mkInc) await W(() => addDoc(collection(db, 'incidents'), { shiftId: sh.id, date: sh.date, type: sh.type, staff: S.me, at: rec.at, desc: note || ('ملاحظة في ' + p.name), location: p.zone + ' – ' + p.name, villa: '', dept, status: 'Open', actions: '', photos: c.photo ? [c.photo] : [], afterPhotos: [] }));
+    const checks = { ...(sh.checks || {}), [k]: rec };
+    if (doneIn(sh, r.n, checks) === pts(sh).length) {
+      const st = Date.now() <= r.startAt + sh.minutes * 60000 ? 'completed' : 'late';
+      await W(() => updateDoc(ref, { rounds: sh.rounds.map(x => x.n === r.n ? { ...x, endAt: Date.now(), status: st } : x) }), st === 'completed' ? 'الجولة ' + r.n + ' مكتملة' : 'الجولة ' + r.n + ' مكتملة بتأخير');
+    }
+  } catch (e) { }
+  render();
+}
+function incForm() {
+  const sh = myShift(); S.form = { kind: 'inc', photos: [], status: 'Open', shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '' };
+  const locs = [...new Set((S.cfg.zones || []).flatMap(z => [z.name, ...(z.points || []).map(p => p.name)]))];
+  openSheet(`${head2('ملاحظة / مشكلة جديدة')}
+  <div class="field"><label for="fDesc">وصف المشكلة</label><textarea id="fDesc"></textarea></div>
+  <div class="choice"><div class="field"><label for="fLoc">الموقع</label><input id="fLoc" list="locs"><datalist id="locs">${locs.map(l => `<option value="${esc(l)}">`).join('')}</datalist></div><div class="field"><label for="fVilla">رقم الفيلا / الغرفة</label><input id="fVilla" inputmode="numeric"></div></div>
+  <div class="field"><label for="fDept">القسم المُبلَّغ</label><select id="fDept">${(S.cfg.depts || []).map(d => `<option>${esc(d)}</option>`).join('')}</select></div>
+  ${photoField('form', [], 'الصور')}
+  <span class="lbl">الحالة</span><div class="chips" id="stChips">${['Open', 'In Progress', 'Closed'].map(s => `<button class="chip ${s === 'Open' ? 'on' : ''}" data-act="fst" data-v="${s}">${s}</button>`).join('')}</div>
+  <div class="field"><label for="fAct">الإجراءات المتخذة</label><textarea id="fAct"></textarea></div>
+  <span class="mute">المُرسِل: ${esc(S.me)} · ${tm(Date.now())}</span>
+  <button class="btn" data-act="inc-save">إرسال</button>`);
+}
+async function saveInc() {
+  const f = S.form; const desc = $('#fDesc').value.trim();
+  if (!desc) { toast('اكتب وصف المشكلة'); return } if (f.uploading) { toast('انتظر رفع الصور'); return }
+  const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, at: Date.now(), desc, location: $('#fLoc').value.trim(), villa: $('#fVilla').value.trim(), dept: $('#fDept').value, status: f.status, actions: $('#fAct').value.trim(), photos: f.photos, afterPhotos: [] };
+  closeSheet(); try { await W(() => addDoc(collection(db, 'incidents'), d), 'تم الإرسال') } catch (e) { }
+}
+function incDetail(id) {
+  const i = S.incidents.find(x => x.id === id); if (!i) return;
+  S.form = { kind: 'incEdit', id, status: i.status, after: [...(i.afterPhotos || [])] };
+  openSheet(`${head2(esc(i.desc))}
+  <div class="card" style="gap:4px"><span><b>الموقع:</b> ${esc(i.location || '—')}${i.villa ? ' · فيلا ' + esc(i.villa) : ''}</span><span><b>المُرسِل:</b> ${esc(i.staff)} · ${tm(i.at)} · ${esc(i.date ? fDay(i.date) : '')}</span><span><b>القسم:</b> ${esc(i.dept || '—')}</span></div>
+  ${i.photos?.length ? `<span class="lbl">صور المشكلة</span><div class="photos">${i.photos.map(p => imgTag(p)).join('')}</div>` : ''}
+  <span class="lbl">الحالة</span><div class="chips" id="stChips">${['Open', 'In Progress', 'Closed'].map(s => `<button class="chip ${s === i.status ? 'on' : ''}" data-act="fst" data-v="${s}">${s}</button>`).join('')}</div>
+  <div class="field"><label for="fAct">الإجراءات المتخذة</label><textarea id="fAct">${esc(i.actions || '')}</textarea></div>
+  ${photoField('after', S.form.after, 'صور بعد المعالجة')}
+  <button class="btn" data-act="inc-upd">حفظ</button>`);
+}
+async function updInc() { const f = S.form; if (f.uploading) { toast('انتظر رفع الصور'); return } const d = { status: f.status, actions: $('#fAct').value.trim(), afterPhotos: f.after, updatedAt: Date.now(), updatedBy: S.me }; closeSheet(); try { await W(() => updateDoc(doc(db, 'incidents', f.id), d), 'تم التحديث') } catch (e) { } }
+function taskForm() {
+  const sh = myShift(); S.form = { kind: 'task', photos: [], shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '' };
+  openSheet(`${head2('مهمة جديدة')}
+  <div class="field"><label for="tType">نوع المهمة</label><select id="tType">${(S.cfg.taskTypes || []).map(t => `<option>${esc(t)}</option>`).join('')}</select></div>
+  <div class="field"><label for="tLoc">الموقع</label><input id="tLoc"></div>
+  <div class="field"><label for="tNote">ملاحظات</label><textarea id="tNote"></textarea></div>
+  ${photoField('form', [], 'الصور')}
+  <button class="btn" data-act="task-save">بدء المهمة</button>`);
+}
+async function saveTask() { const f = S.form; if (f.uploading) { toast('انتظر رفع الصور'); return } const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, kind: $('#tType').value, location: $('#tLoc').value.trim(), notes: $('#tNote').value.trim(), photos: f.photos, startAt: Date.now(), endAt: null, status: 'In Progress' }; d.type = d.kind; d.shiftType = f.type; delete d.kind; closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'بدأت المهمة') } catch (e) { } }
+function taskDetail(id) {
+  const t = S.tasks.find(x => x.id === id); if (!t) return;
+  S.form = { kind: 'taskEdit', id, status: t.status, photos: [...(t.photos || [])] };
+  openSheet(`${head2(esc(t.type))}
+  <div class="card" style="gap:4px"><span><b>الموظف:</b> ${esc(t.staff)}</span><span><b>الموقع:</b> ${esc(t.location || '—')}</span><span><b>الوقت:</b> ${tm(t.startAt)} – ${t.endAt ? tm(t.endAt) : 'جارية'}</span></div>
+  <span class="lbl">الحالة</span><div class="chips" id="stChips">${['Pending', 'In Progress', 'Completed'].map(s => `<button class="chip ${s === t.status ? 'on' : ''}" data-act="fst" data-v="${s}">${s}</button>`).join('')}</div>
+  <div class="field"><label for="tNote">ملاحظات</label><textarea id="tNote">${esc(t.notes || '')}</textarea></div>
+  ${photoField('form', S.form.photos, 'الصور')}
+  <button class="btn" data-act="task-upd">حفظ</button>`);
+}
+async function updTask() { const f = S.form; if (f.uploading) { toast('انتظر رفع الصور'); return } const t = S.tasks.find(x => x.id === f.id); const d = { status: f.status, notes: $('#tNote').value.trim(), photos: f.photos }; if (f.status === 'Completed' && !t?.endAt) d.endAt = Date.now(); if (f.status !== 'Completed') d.endAt = null; closeSheet(); try { await W(() => updateDoc(doc(db, 'tasks', f.id), d), 'تم الحفظ') } catch (e) { } }
+function hoForm() { openSheet(`${head2('بند تسليم للشفت الجاي')}<div class="field"><label for="hoText">وش يحتاج متابعة؟</label><textarea id="hoText" placeholder="مثال: سيف غرفة 114 يحتاج فك ترميز، يُبلّغ RSG"></textarea></div><button class="btn" data-act="ho-save">إضافة</button>`) }
+async function saveHo() { const sh = myShift(); const text = $('#hoText').value.trim(); if (!text) { toast('اكتب البند'); return } closeSheet(); try { await W(() => addDoc(collection(db, 'handovers'), { text, by: S.me, at: Date.now(), shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '', status: 'open' }), 'تمت الإضافة') } catch (e) { } }
+function hoList() { const H = openHandovers(); openSheet(`${head2('بنود التسليم المفتوحة')}${H.length ? H.map(hoCard).join('') : '<div class="empty">لا يوجد</div>'}`) }
+
+/* ---------- settings ---------- */
+function vSettingsHint() { return `<div class="card"><b>الإعدادات</b><span class="mute">الموظفين، المناطق والنقاط، الشفتات، المهام، الأقسام، والعهدة.</span><button class="btn" data-act="settings">فتح الإعدادات</button></div>` }
+function openSettings() { S.form = { kind: 'set', cfg: JSON.parse(JSON.stringify(S.cfg || DEFAULT_CFG)) }; drawSettings() }
+function drawSettings() {
+  const c = S.form.cfg;
+  openSheet(`${head2('الإعدادات')}
+  <span class="lbl">الشفتات</span>${TYPES.map(k => { const t = c.shiftTypes[k] || {}; return `<div class="zrow"><b>${esc(k.toUpperCase())}</b><div class="choice"><div class="field"><label for="sn-${k}">الاسم</label><input id="sn-${k}" value="${esc(t.name || '')}"></div><div class="field"><label for="sh-${k}">الأوقات</label><input id="sh-${k}" dir="ltr" value="${esc(t.hours || '')}"></div><div class="field"><label for="sr-${k}">عدد الجولات</label><input id="sr-${k}" type="number" min="1" max="12" value="${t.rounds || 3}"></div><div class="field"><label for="sm-${k}">دقائق الجولة</label><input id="sm-${k}" type="number" min="5" max="480" value="${t.minutes || 60}"></div></div></div>` }).join('')}
+  <div class="field"><label for="sStaff">أسماء المستخدمين للموظفين (اسم بكل سطر)</label><textarea id="sStaff" dir="ltr" style="min-height:160px">${esc((c.staff || []).join('\n'))}</textarea></div>
+  <span class="lbl">المناطق والنقاط</span><span class="mute">"نايت فقط" تظهر في شفت النايت بس. اكتب كل نقطة بسطر.</span>
+  <div class="list" id="zl">${(c.zones || []).map((z, i) => `<div class="zrow" data-i="${i}"><div class="choice"><div class="field"><label for="zn-${i}">المنطقة</label><input id="zn-${i}" class="zn" value="${esc(z.name)}"></div><div class="field"><label for="zk-${i}">النوع</label><select id="zk-${i}" class="zk">${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${z.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div><div class="field"><label for="zp-${i}">النقاط</label><textarea id="zp-${i}" class="zp" dir="ltr">${esc((z.points || []).map(p => p.name).join('\n'))}</textarea></div><button class="btn2 btn-bad" data-act="zdel" data-v="${i}">حذف المنطقة</button></div>`).join('')}</div>
+  <button class="btn2" data-act="zadd">+ إضافة منطقة</button>
+  <div class="field"><label for="sEq">العهدة (بند بكل سطر)</label><textarea id="sEq" dir="ltr">${esc((c.equipment || []).join('\n'))}</textarea></div>
+  <div class="field"><label for="sTasks">أنواع المهام (نوع بكل سطر)</label><textarea id="sTasks" dir="ltr" style="min-height:140px">${esc((c.taskTypes || []).join('\n'))}</textarea></div>
+  <div class="field"><label for="sDepts">الأقسام (قسم بكل سطر)</label><textarea id="sDepts" dir="ltr">${esc((c.depts || []).join('\n'))}</textarea></div>
+  <span class="mute">التعديل يطبق على الشفتات الجديدة، والشفتات الجارية تكمل بنقاطها.</span>
+  <button class="btn" data-act="set-save">حفظ الإعدادات</button>`);
+}
+function readSettings() {
+  const c = S.form.cfg; const st = {};
+  for (const k of TYPES) { const o = c.shiftTypes[k] || {}; st[k] = { label: o.label || k.toUpperCase(), name: $('#sn-' + k).value.trim() || k, hours: $('#sh-' + k).value.trim(), rounds: Math.max(1, parseInt($('#sr-' + k).value) || 1), minutes: Math.max(5, parseInt($('#sm-' + k).value) || 60) } }
+  const zones = [...document.querySelectorAll('#zl .zrow')].map(el => { const old = c.zones[+el.dataset.i] || {}; const zid = old.id || ('z' + uid()); return { id: zid, name: el.querySelector('.zn').value.trim() || 'Zone', kind: el.querySelector('.zk').value, points: lines(el.querySelector('.zp').value).map((n, j) => ({ id: zid + '-' + (j + 1), name: n })) } });
+  return { shiftTypes: st, staff: lines($('#sStaff').value), equipment: lines($('#sEq').value), taskTypes: lines($('#sTasks').value), depts: lines($('#sDepts').value), zones };
+}
+
+/* ---------- shift actions ---------- */
+async function startShift() {
+  if (myShift()) return;
+  const type = S.pickType; const t = S.cfg.shiftTypes[type]; const now = Date.now();
+  const eq = (S.cfg.equipment || []).filter((e, i) => S.equip[i]);
+  const d = { staff: S.me, staffUid: S.user.uid, type, typeLabel: t.name, hours: t.hours, role: S.pickRole, date: shiftDate(type, now), startAt: now, endAt: null, roundsRequired: S.pickRole === 'cr' ? 0 : t.rounds, minutes: t.minutes, zones: S.pickRole === 'cr' ? [] : zonesFor(type).map(z => ({ id: z.id, name: z.name, kind: z.kind, points: z.points })), rounds: [], checks: {}, equipIn: eq, equipOut: false, cr: { code: 'none', log: [], lobby: {} } };
+  S.startStep = 'type'; S.equip = {};
+  try { await W(() => addDoc(collection(db, 'shifts'), d), 'بدأ الشفت') } catch (e) { }
+}
+async function startRound() { const sh = myShift(); if (!sh || curRound(sh)) return; const n = (sh.rounds || []).length + 1; try { await W(() => updateDoc(doc(db, 'shifts', sh.id), { rounds: [...(sh.rounds || []), { n, startAt: Date.now(), endAt: null, status: 'active' }] })); S.openZ = null } catch (e) { } }
+function endRoundRows(sh) { const r = curRound(sh); if (!r) return null; const all = doneIn(sh, r.n) === pts(sh).length; const st = all ? (Date.now() <= r.startAt + sh.minutes * 60000 ? 'completed' : 'late') : 'incomplete'; return sh.rounds.map(x => x.n === r.n ? { ...x, endAt: Date.now(), status: st } : x) }
+function confirmSheet(title, body, act, label, extra = '') { openSheet(`<h2 style="font-size:20px">${title}</h2><span class="mute">${body}</span>${extra}<div class="row" style="flex-wrap:nowrap"><button class="btn2" style="flex:1" data-act="close">رجوع</button><button class="btn" style="flex:1" data-act="${act}">${label}</button></div>`) }
+async function endRound() { const sh = myShift(); closeSheet(); if (!sh) return; const rows = endRoundRows(sh); if (!rows) return; try { await W(() => updateDoc(doc(db, 'shifts', sh.id), { rounds: rows })) } catch (e) { } }
+async function endShift() {
+  const sh = myShift(); if (!sh) return;
+  const text = $('#esHo')?.value.trim(); const eqOut = !!$('#esEq')?.checked;
+  closeSheet();
+  const rows = endRoundRows(sh); const d = { endAt: Date.now(), equipOut: eqOut }; if (rows) d.rounds = rows;
+  try {
+    if (text) for (const l of lines(text)) await addDoc(collection(db, 'handovers'), { text: l, by: S.me, at: Date.now(), shiftId: sh.id, date: sh.date, type: sh.type, status: 'open' });
+    await W(() => updateDoc(doc(db, 'shifts', sh.id), d), 'انتهى الشفت – يعطيك العافية');
+  } catch (e) { }
+}
+
+/* ================= events ================= */
+const A = {
+  go: b => { S.view = b.dataset.v; LS.set('lp_view', S.view); render(); scrollTo(0, 0) },
+  login: () => doLogin(),
+  glogin: () => googleLogin(),
+  logout: async () => { clearData(); await signOut(auth); S.view = 'shift' },
+  seed: () => W(() => setDoc(doc(db, 'config', 'main'), { ...DEFAULT_CFG, updatedAt: Date.now() }), 'تم تجهيز الإعدادات'),
+  ptype: b => { S.pickType = b.dataset.v; render() },
+  prole: b => { S.pickRole = b.dataset.v; render() },
+  'next-start': () => { S.startStep = 'handover'; render(); scrollTo(0, 0) },
+  'back-start': () => { S.startStep = 'type'; render() },
+  start: () => startShift(),
+  'start-round': () => startRound(),
+  zone: b => { S.openZ = S.openZ === b.dataset.v ? null : b.dataset.v; render() },
+  pt: b => openCheck(b.dataset.v),
+  ck: b => { if (!S.ck) return; S.ck.ok = b.dataset.v === '1'; document.querySelectorAll('.choice [data-act=ck]').forEach(x => x.classList.toggle('on', x === b)); $('#ckIncBox').hidden = S.ck.ok; if (!S.ck.ok) $('#ckInc').checked = true },
+  'ck-save': () => saveCheck(),
+  'end-round': () => { const sh = myShift(); const r = sh && curRound(sh); if (!r) return; const left = pts(sh).length - doneIn(sh, r.n); confirmSheet('إنهاء الجولة ' + r.n + '؟', left ? `باقي ${left} نقطة، وبتنسجل الجولة غير مكتملة.` : 'كل النقاط مكتملة.', 'end-round-ok', 'إنهاء الجولة') },
+  'end-round-ok': () => endRound(),
+  'end-shift': () => { const sh = myShift(); if (!sh) return; const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); confirmSheet('إنهاء الشفت؟', sh.role === 'cr' ? 'غرفة التحكم' : `الجولات المنفذة ${n} من ${sh.roundsRequired}.${curRound(sh) ? ' الجولة الجارية بتنتهي.' : ''}`, 'end-shift-ok', 'إنهاء الشفت', `<div class="field"><label for="esHo">بنود تسليم للشفت الجاي (بند بكل سطر، اختياري)</label><textarea id="esHo"></textarea></div><label class="check"><input type="checkbox" id="esEq" checked> سلّمت العهدة كاملة</label>`) },
+  'end-shift-ok': () => endShift(),
+  'new-inc': () => { if (S.cfg) incForm() }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
+  'new-task': () => { if (S.cfg) taskForm() }, 'task-save': () => saveTask(), task: b => taskDetail(b.dataset.v), 'task-upd': () => updTask(), taskf: b => { S.taskF = b.dataset.v; render() },
+  'new-ho': () => hoForm(), 'ho-save': () => saveHo(), 'ho-list': () => hoList(),
+  'ho-close': b => { const id = b.dataset.v; W(() => updateDoc(doc(db, 'handovers', id), { status: 'closed', closedBy: S.me, closedAt: Date.now() }), 'تم').then(() => { if (S.sheetOpen) hoList() }).catch(() => { }) },
+  fst: b => { if (!S.form) return; S.form.status = b.dataset.v; document.querySelectorAll('#stChips .chip').forEach(x => x.classList.toggle('on', x === b)) },
+  crcode: b => { const sh = myShift(); if (sh) W(() => updateDoc(doc(db, 'shifts', sh.id), { 'cr.code': b.dataset.v })).catch(() => { }) },
+  crlog: () => { const sh = myShift(); const t = $('#crText').value.trim(); if (!sh || !t) return; W(() => updateDoc(doc(db, 'shifts', sh.id), { 'cr.log': [...(sh.cr?.log || []), { at: Date.now(), text: t, by: S.me }] }), 'تمت الإضافة').catch(() => { }) },
+  crlobby: () => { const sh = myShift(); if (!sh) return; const lb = {}; for (const k of ['occ', 'rooms', 'inh', 'arr', 'dep']) { const v = $('#lb-' + k).value.trim(); if (v !== '') lb[k] = v } W(() => updateDoc(doc(db, 'shifts', sh.id), { 'cr.lobby': lb }), 'تم الحفظ').catch(() => { }) },
+  close: () => closeSheet(),
+  sup: b => { S.sup = b.dataset.v; S.view = 'sup'; render(); scrollTo(0, 0) },
+  settings: () => openSettings(),
+  zadd: () => { S.form.cfg = readSettings(); S.form.cfg.zones.push({ id: 'z' + uid(), name: '', kind: 'normal', points: [] }); drawSettings(); const l = document.querySelectorAll('#zl .zn'); l[l.length - 1]?.focus() },
+  zdel: b => { S.form.cfg = readSettings(); S.form.cfg.zones.splice(+b.dataset.v, 1); drawSettings() },
+  'set-save': () => { const c = readSettings(); c.updatedAt = Date.now(); closeSheet(); W(() => setDoc(doc(db, 'config', 'main'), c), 'تم حفظ الإعدادات').catch(() => { }) },
+  copy: async () => { const t = reportText(buildReport()); try { await navigator.clipboard.writeText(t); toast('تم النسخ') } catch (e) { const r = document.createRange(); r.selectNodeContents($('#repText')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('حدد النص وانسخه') } },
+  pdf: b => makePdf(b),
+  kick: b => confirmSheet('طرد ' + esc(b.dataset.v) + '؟', 'يطلع من الموقع على طول، وما يقدر يدخل مرة ثانية إلا إذا رجعتوه.', 'kick-ok" data-v="' + esc(b.dataset.v), 'طرد'),
+  'kick-ok': b => { const n = b.dataset.v; closeSheet(); kick(n).catch(() => { }) },
+  unblock: b => W(() => deleteDoc(doc(db, 'blocked', b.dataset.v)), 'تم الإرجاع – يحتاج يدخل برمز جديد').catch(() => { }),
+  'adm-add': () => { const n = $('#admName').value.trim(), e = norm($('#admEmail').value); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { toast('اكتب إيميل صحيح'); return } W(() => setDoc(doc(db, 'admins', e), { name: n || e, at: Date.now(), by: S.me }), 'تمت الإضافة').catch(() => { }) },
+  'adm-del': b => W(() => deleteDoc(doc(db, 'admins', b.dataset.v)), 'تم الحذف').catch(() => { })
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const f = A[b.dataset.act]; if (f) { e.preventDefault(); f(b) } });
+document.addEventListener('change', async e => {
+  const t = e.target;
+  if (t.matches('input[type=file][data-up]')) {
+    const name = t.dataset.up; const file = t.files && t.files[0]; t.value = ''; if (!file) return;
+    const holder = name === 'ck' ? S.ck : S.form; if (!holder) return;
+    holder.uploading = true; toast('جاري رفع الصورة…');
+    try { const id = await savePhoto(file); if (name === 'ck') { S.ck.photo = id; refreshPhotos('ck', [id]) } else if (name === 'after') { S.form.after.push(id); refreshPhotos('after', S.form.after) } else { S.form.photos.push(id); refreshPhotos('form', S.form.photos) } toast('تم رفع الصورة') } catch (err) { console.error(err); toast('تعذر رفع الصورة') }
+    holder.uploading = false;
+  } else if (t.dataset.eq != null) { S.equip[+t.dataset.eq] = t.checked }
+  else if (t.id === 'supDate' && t.value) { S.supDate = t.value; render() }
+  else if (t.id === 'supType') { S.supType = t.value; render() }
+});
+document.addEventListener('input', e => {
+  const t = e.target; if (t.dataset.dg == null) return;
+  const i = +t.dataset.dg; const v = t.value.replace(/\D/g, '');
+  if (v.length > 1) { [...v].slice(0, 6 - i).forEach((c, j) => { const el = $('#lgD' + (i + j)); if (el) el.value = c }); $('#lgD' + Math.min(5, i + v.length))?.focus(); return }
+  t.value = v; if (v && i < 5) $('#lgD' + (i + 1)).focus();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && S.sheetOpen) closeSheet();
+  const t = e.target; if (t.dataset?.dg != null && e.key === 'Backspace' && !t.value && +t.dataset.dg > 0) $('#lgD' + (+t.dataset.dg - 1)).focus();
+  if (t.dataset?.dg != null && e.key === 'Enter') doLogin();
+});
+
+/* ================= ticking ================= */
+let lastSup = 0;
+setInterval(() => {
+  if (S.mode !== 'app') return;
+  const el = document.querySelector('[data-deadline]');
+  if (el) { const left = +el.dataset.deadline - Date.now(); el.textContent = mmss(left); if (left < 0 && !el.style.color) { el.style.color = '#E9C77B'; const tl = $('#tl'); if (tl) tl.textContent = 'تجاوزت الوقت المحدد' } }
+  if (S.view === 'code') tickCode();
+  if (S.view === 'sup' && S.sup === 'board' && !S.sheetOpen && Date.now() - lastSup > 30000 && !['SELECT', 'INPUT'].includes(document.activeElement?.tagName)) { lastSup = Date.now(); render() }
+}, 250);
+
+boot();
