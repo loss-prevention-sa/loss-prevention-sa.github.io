@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -39,7 +39,7 @@ h1,h2,h3{margin:0;line-height:1.25}
 .btn[disabled],.btn2[disabled]{opacity:.45;cursor:default}
 .pill{display:inline-block;padding:2px 10px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap}
 .pill.ok{background:var(--okBg);color:var(--okInk)}.pill.warn{background:var(--warnBg);color:var(--warnInk)}.pill.bad{background:var(--badBg);color:var(--badInk)}.pill.mute{background:var(--line);color:var(--mute)}
-.opt{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:58px;padding:10px 14px;border-radius:4px;border:1.5px solid var(--line);background:var(--card);text-align:right;width:100%}
+.opt{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:58px;padding:10px 14px;border-radius:4px;border:1.5px solid var(--line);background:var(--card);text-align:start;width:100%}
 .opt.on{border-color:var(--gold);background:#FFFDF8}
 .dot{width:20px;height:20px;border-radius:10px;border:2px solid var(--mute);flex:none}.opt.on .dot{border:6px solid var(--gold)}
 .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -48,15 +48,15 @@ h1,h2,h3{margin:0;line-height:1.25}
 .stat b{font-size:22px}.stat span{font-size:12px;color:var(--mute)}
 .note{background:var(--warnBg);color:var(--warnInk);border-radius:4px;padding:10px 14px;font-size:14px}
 .zone{background:var(--card);border:1px solid var(--line);border-radius:6px;overflow:hidden}
-.zh{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 14px;border:0;background:none;text-align:right}
+.zh{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 14px;border:0;background:none;text-align:start}
 .zh .nm{flex:1;display:flex;flex-direction:column}.zh .nm b{font-size:15px}.zh .nm span{font-size:12px;color:var(--mute)}
 .badge{width:32px;height:32px;border-radius:16px;display:grid;place-items:center;flex:none;font-weight:700}
 .badge.ok{background:var(--okBg);color:var(--okInk)}.badge.warn{background:var(--warnBg);color:var(--warnInk)}.badge.mute{background:var(--line);color:var(--mute)}
 .pts{border-top:1px solid var(--line)}
-.pt{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:50px;padding:8px 14px;padding-inline-start:58px;border:0;border-bottom:1px solid var(--line);background:none;text-align:right;width:100%}
+.pt{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:50px;padding:8px 14px;padding-inline-start:58px;border:0;border-bottom:1px solid var(--line);background:none;text-align:start;width:100%}
 .pt:last-child{border-bottom:0}
 .list{display:flex;flex-direction:column;gap:10px}
-.item{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px 14px;display:flex;gap:12px;align-items:flex-start;text-align:right;width:100%}
+.item{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px 14px;display:flex;gap:12px;align-items:flex-start;text-align:start;width:100%}
 .item .tx{flex:1;display:flex;flex-direction:column;gap:2px}.item .tx b{font-size:15px}
 .thumb{width:56px;height:56px;border-radius:4px;object-fit:cover;background:var(--line);flex:none}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
@@ -69,7 +69,7 @@ h1,h2,h3{margin:0;line-height:1.25}
 .kpi span{font-size:13px;color:var(--mute)}.kpi b{font-size:clamp(24px,4vw,30px)}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px}
 table{width:100%;border-collapse:collapse}
-th,td{text-align:right;padding:10px 12px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:top}
+th,td{text-align:start;padding:10px 12px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:top}
 th{font-size:12px;color:var(--mute);font-weight:600;white-space:nowrap}
 td.n{white-space:nowrap;font-variant-numeric:tabular-nums}
 .filters{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
@@ -155,9 +155,9 @@ body.printing>*:not(#printArea){display:none!important}
 </style>
 </head>
 <body>
-<div id="root"><div class="login"><div class="frame"><div class="mark"><span class="wordmark serif">LOSS PREVENTION</span><span class="mute">جاري التحميل…</span></div></div></div></div>
-<div class="sheet" id="sheet" hidden><button class="sheet-bg" data-act="close" aria-label="إغلاق"></button><div class="sheet-card" role="dialog" aria-modal="true" id="sheetBody"></div></div>
+<div id="root"><div class="login"><div class="frame"><div class="mark"><span class="wordmark serif">LOSS PREVENTION</span><span class="mute">Loading…</span></div></div></div></div>
+<div class="sheet" id="sheet" hidden><button class="sheet-bg" data-act="close" aria-label="Close"></button><div class="sheet-card" role="dialog" aria-modal="true" id="sheetBody"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script type="module" src="app.js?v=29"></script>
+<script type="module" src="app.js?v=30"></script>
 </body>
 </html>

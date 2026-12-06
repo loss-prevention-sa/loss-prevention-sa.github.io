@@ -6,26 +6,26 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LS = { get(k) { try { return localStorage.getItem(k) } catch (e) { return null } }, set(k, v) { try { localStorage.setItem(k, v) } catch (e) { } } };
-const fT = new Intl.DateTimeFormat('ar-u-nu-latn', { hour: 'numeric', minute: '2-digit' });
-const fD = new Intl.DateTimeFormat('ar-u-nu-latn-ca-gregory', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const fT = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+const fD = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const fTe = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
 const fDe = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
-const tm = ms => ms ? fT.format(new Date(ms)).replace(/\s?م$/, ' مساءً').replace(/\s?ص$/, ' صباحاً') : '—';
+const tm = ms => ms ? fT.format(new Date(ms)) : '—';
 const tme = ms => ms ? fTe.format(new Date(ms)) : '—';
 const dayStr = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const parseDay = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d) };
 const fDay = s => fD.format(parseDay(s));
 const fDayE = s => fDe.format(parseDay(s));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? m + ' د' : Math.floor(m / 60) + ' س ' + (m % 60) + ' د' };
+const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min' };
 const mmss = ms => { const neg = ms < 0; ms = Math.abs(ms); const s = Math.floor(ms / 1000); return (neg ? '+' : '') + String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') };
 const shiftDate = (type, now) => { const d = new Date(now); if (type === 'night' && d.getHours() < 12) d.setDate(d.getDate() - 1); return dayStr(d) };
 const guessType = () => { const h = new Date().getHours(); return h >= 8 && h < 14 ? 'am' : h >= 14 && h < 23 ? 'pm' : 'night' };
 const norm = s => String(s || '').trim().toLowerCase();
 const lines = v => v.split('\n').map(x => x.trim()).filter(Boolean);
 const TYPES = ['am', 'pm', 'night'];
-const KIND = { normal: 'عادية', pantry: 'بانتري', night: 'نايت فقط' };
-const ST = { active: ['جارية', 'ok'], overdue: ['متأخرة', 'warn'], completed: ['مكتملة', 'ok'], late: ['مكتملة بتأخير', 'warn'], incomplete: ['غير مكتملة', 'bad'], ended: ['انتهى الشفت', 'mute'], between: ['بين الجولات', 'mute'], cr: ['غرفة التحكم', 'ok'], Open: ['Open', 'bad'], 'In Progress': ['In Progress', 'warn'], Closed: ['Closed', 'ok'], Completed: ['Completed', 'ok'], Pending: ['Pending', 'mute'], open: ['مفتوح', 'bad'], closed: ['تم الحل', 'ok'] };
+const KIND = { normal: 'Regular', pantry: 'Pantry', night: 'Night only' };
+const ST = { active: ['In progress', 'ok'], overdue: ['Overdue', 'warn'], completed: ['Completed', 'ok'], late: ['Completed late', 'warn'], incomplete: ['Incomplete', 'bad'], ended: ['Shift ended', 'mute'], between: ['Between rounds', 'mute'], cr: ['Control Room', 'ok'], Open: ['Open', 'bad'], 'In Progress': ['In Progress', 'warn'], Closed: ['Closed', 'ok'], Completed: ['Completed', 'ok'], Pending: ['Pending', 'mute'], open: ['Open', 'bad'], closed: ['Resolved', 'ok'] };
 const pill = s => { const [t, c] = ST[s] || [s, 'mute']; return `<span class="pill ${c}">${esc(t)}</span>` };
 const SHIELD = (w = 30) => `<svg width="${w}" height="${Math.round(w * 54 / 46)}" viewBox="0 0 46 54" fill="none" aria-hidden="true"><path d="M23 2l19 7v15c0 13-8.5 23-19 27C12.5 47 4 37 4 24V9z" stroke="#B8934F" stroke-width="2.5" stroke-linejoin="round"/><rect x="15" y="24" width="16" height="13" rx="2" fill="#B8934F"/><path d="M18 24v-4a5 5 0 0 1 10 0v4" stroke="#B8934F" stroke-width="2.5"/><circle cx="23" cy="30" r="1.8" fill="#F5F1EA"/></svg>`;
 const IC = {
@@ -101,7 +101,7 @@ let unsubs = [];
 const clearSubs = () => { unsubs.forEach(u => { try { u() } catch (e) { } }); unsubs = [] };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2800) }
-async function W(fn, ok) { try { const r = await fn(); if (ok) toast(ok); return r } catch (e) { console.error(e); toast(e && e.code === 'permission-denied' ? 'ما عندك صلاحية لهذي العملية' : 'تعذر الحفظ، حاول مرة ثانية'); throw e } }
+async function W(fn, ok) { try { const r = await fn(); if (ok) toast(ok); return r } catch (e) { console.error(e); toast(e && e.code === 'permission-denied' ? 'You don’t have permission for this action' : 'Couldn’t save, try again'); throw e } }
 
 /* ================= shift helpers ================= */
 const pts = sh => (sh.zones || []).flatMap(z => (z.points || []).map(p => ({ id: p.id, name: p.name, zone: z.name, zid: z.id, kind: z.kind })));
@@ -130,7 +130,7 @@ async function savePhoto(file) {
   photoCache.set(ref.id, data);
   return ref.id;
 }
-const imgTag = (id, cls = '', alt = 'صورة مرفقة') => `<img class="${cls}" alt="${alt}" data-ph="${esc(id)}">`;
+const imgTag = (id, cls = '', alt = 'Attached photo') => `<img class="${cls}" alt="${alt}" data-ph="${esc(id)}">`;
 function hydrate(root = document) {
   root.querySelectorAll('img[data-ph]:not([src])').forEach(async im => {
     const id = im.dataset.ph;
@@ -173,8 +173,8 @@ async function processRequests() {
     const blocked = emp && S.blocked.some(b => b.id === emp.id);
     const okCode = valid.includes(r.code);
     const fresh = Date.now() - (r.at || 0) < 120000;
-    let status = 'rejected', why = 'رمز خطأ';
-    if (!staff) why = 'رقم وظيفي غير مسجل'; else if (blocked) why = 'مطرود'; else if (!fresh) why = 'طلب قديم'; else if (okCode) { status = 'approved'; why = 'بالرمز الصحيح' }
+    let status = 'rejected', why = 'Wrong code';
+    if (!staff) why = 'Employee ID not registered'; else if (blocked) why = 'Removed'; else if (!fresh) why = 'Old request'; else if (okCode) { status = 'approved'; why = 'Correct code' }
     try {
       const b = writeBatch(db);
       if (status === 'approved') b.set(doc(db, 'members', r.id), { name: staff, empId: emp.id, active: true, joinedAt: Date.now(), approvedBy: S.me });
@@ -187,7 +187,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '29';
+const APP_V = '30';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -197,7 +197,7 @@ async function checkVersion() {
 async function boot() {
   checkVersion(); setInterval(checkVersion, 5 * 60000);
   let cfg;
-  try { cfg = await loadConfig() } catch (e) { $('#root').innerHTML = `<div class="wrap"><div class="card"><b>الموقع لسه ما تجهز</b><span class="mute">ملف إعدادات قاعدة البيانات ناقص.</span></div></div>`; return }
+  try { cfg = await loadConfig() } catch (e) { $('#root').innerHTML = `<div class="wrap"><div class="card"><b>The site isn’t ready yet</b><span class="mute">Database settings file is missing.</span></div></div>`; return }
   fbCfg = cfg; app = initializeApp(cfg);
   auth = getAuth(app);
   try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }) } catch (e) { db = initializeFirestore(app, {}) }
@@ -212,11 +212,11 @@ function onUser(u) {
     unsubs.push(onSnapshot(doc(db, 'members', u.uid), s => {
       const m = s.exists() ? s.data() : null; S.member = m;
       if (m && m.active) { if (S.mode !== 'app') { S.me = m.name; S.mode = 'app'; startData() } }
-      else { if (S.mode === 'app') { clearData(); S.loginMsg = m ? 'تم إيقاف دخولك من المسؤول.' : '' } S.mode = 'login'; render() }
+      else { if (S.mode === 'app') { clearData(); S.loginMsg = m ? 'Your access was stopped by the admin.' : '' } S.mode = 'login'; render() }
     }, () => { S.mode = 'login'; render() }));
     unsubs.push(onSnapshot(doc(db, 'requests', u.uid), s => {
       S.req = s.exists() ? s.data() : null;
-      if (S.mode === 'login') { if (S.req?.status === 'rejected') { S.loginBusy = false; S.loginMsg = 'الرقم الوظيفي أو الرمز غير صحيح. اطلب رمز جديد وحاول مرة ثانية.' } render() }
+      if (S.mode === 'login') { if (S.req?.status === 'rejected') { S.loginBusy = false; S.loginMsg = 'Wrong employee ID or code. Ask for a new code and try again.' } render() }
     }, () => { }));
     render();
   } else {
@@ -257,11 +257,11 @@ const rer = () => { if (!S.sheetOpen && !(S.view === 'chat' && $('#chatList'))) 
 /* ================= render ================= */
 function render() {
   const root = $('#root');
-  if (S.mode === 'loading' || S.mode === 'checking') { root.innerHTML = loginShell(`<span class="mute">جاري التحميل…</span>`); return }
+  if (S.mode === 'loading' || S.mode === 'checking') { root.innerHTML = loginShell(`<span class="mute">Loading…</span>`); return }
   if (S.mode === 'login') { root.innerHTML = S.adminForm ? vAdminLogin() : vLogin(); return }
-  if (S.mode === 'notadmin') { root.innerHTML = loginShell(`<b>هذا الحساب غير مسجل كمسؤول</b><span class="mute">${esc(S.user?.email || '')}</span><button class="btn" data-act="logout">تسجيل خروج</button>`); return }
+  if (S.mode === 'notadmin') { root.innerHTML = loginShell(`<b>This account is not registered as an admin</b><span class="mute">${esc(S.user?.email || '')}</span><button class="btn" data-act="logout">Sign out</button>`); return }
   let body;
-  if (!S.cfgReady) body = `<div class="wrap"><div class="card"><span class="mute">جاري التحميل…</span></div></div>`;
+  if (!S.cfgReady) body = `<div class="wrap"><div class="card"><span class="mute">Loading…</span></div></div>`;
   else if (S.view === 'chat') body = vChat();
   else if (S.view === 'inc') body = vInc();
   else if (S.view === 'task') body = vTask();
@@ -269,82 +269,82 @@ function render() {
   else if (S.view === 'code' && S.isMgr) body = vCode();
   else if (S.role === 'management') body = vSup();
   else body = vShift();
-  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${S.role === 'management' ? '<span class="pill" style="background:#B8934F;color:#141414">الإدارة</span>' : S.role === 'supervisor' ? '<span class="pill mute">مشرف</span>' : S.isAdmin ? '<span class="pill mute">مسؤول</span>' : ''}<button class="btn2" data-act="logout-ask" style="min-height:36px;padding:0 10px;font-size:13px">خروج</button></div></div></header><main>${body}</main><nav class="tabs" aria-label="الأقسام"><div class="in" id="tabs"></div></nav>`;
+  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${S.role === 'management' ? '<span class="pill" style="background:#B8934F;color:#141414">Management</span>' : S.role === 'supervisor' ? '<span class="pill mute">Supervisor</span>' : S.isAdmin ? '<span class="pill mute">Admin</span>' : ''}<button class="btn2" data-act="logout-ask" style="min-height:36px;padding:0 10px;font-size:13px">Sign out</button></div></div></header><main>${body}</main><nav class="tabs" aria-label="Sections"><div class="in" id="tabs"></div></nav>`;
   renderNav(); hydrate();
 }
 function renderNav() {
   const el = $('#tabs'); if (!el) return;
   const un = TYPES.reduce((n, c) => n + chatUnread(c), 0);
-  const CH = ['chat', 'الدردشة' + (un ? ` <b class="nb">${un > 9 ? '9+' : un}</b>` : ''), IC.chat];
-  let t = [['shift', 'الشفت', IC.shield], CH, ['inc', 'الملاحظات', IC.flag], ['task', 'المهام', IC.list]];
-  if (S.role === 'management') t = [['sup', 'الإدارة', IC.grid], CH, ['code', 'الرمز', IC.key]];
-  else if (S.isMgr) t.push(['sup', 'الإدارة', IC.grid], ['code', 'الرمز', IC.key]);
-  else if (S.isAdmin) t.push(['sup', 'المشرف', IC.grid]);
+  const CH = ['chat', 'Chat' + (un ? ` <b class="nb">${un > 9 ? '9+' : un}</b>` : ''), IC.chat];
+  let t = [['shift', 'Shift', IC.shield], CH, ['inc', 'Notes', IC.flag], ['task', 'Tasks', IC.list]];
+  if (S.role === 'management') t = [['sup', 'Management', IC.grid], CH, ['code', 'Code', IC.key]];
+  else if (S.isMgr) t.push(['sup', 'Management', IC.grid], ['code', 'Code', IC.key]);
+  else if (S.isAdmin) t.push(['sup', 'Supervisor', IC.grid]);
   el.innerHTML = t.map(([v, l, i]) => `<button data-act="go" data-v="${v}" class="${S.view === v ? 'on' : ''}" aria-current="${S.view === v ? 'page' : 'false'}">${i}<span>${l}</span></button>`).join('');
 }
 const loginShell = inner => `<div class="login"><div class="frame"><div class="mark"><div class="rule"><i></i>${SHIELD(46)}<i></i></div><h1 class="wordmark serif">LOSS PREVENTION</h1></div><div style="display:flex;flex-direction:column;gap:14px;flex:1">${inner}</div></div></div>`;
 function vLogin() {
   const waiting = S.loginBusy && S.req?.status === 'pending';
   const slow = waiting && Date.now() - (S.req.at || 0) > 20000;
-  return loginShell(`<h2 style="font-size:19px">تسجيل الدخول</h2>
+  return loginShell(`<h2 style="font-size:19px">Sign in</h2>
   ${S.loginMsg ? `<div class="note">${esc(S.loginMsg)}</div>` : ''}
-  <div class="field"><label for="lgName">الرقم الوظيفي (ID)</label><input id="lgName" dir="ltr" inputmode="numeric" autocomplete="username" value="${esc(LS.get('lp_id') || '')}"></div>
-  <div class="field"><label for="lgD0">رمز الدخول</label><div class="digits">${[0, 1, 2, 3, 4, 5].map(i => `<input id="lgD${i}" inputmode="numeric" maxlength="1" aria-label="رقم ${i + 1}" data-dg="${i}" autocomplete="one-time-code">`).join('')}</div></div>
-  <span class="mute">اطلب الرمز من المسؤول. يتغير كل 10 ثواني، فاكتبه على طول.</span>
-  ${waiting ? `<div class="note">${slow ? 'ما وصل رد… تأكد إن المسؤول فاتح صفحة الرمز، وحاول مرة ثانية.' : 'جاري التحقق…'}</div>` : ''}
+  <div class="field"><label for="lgName">Employee ID</label><input id="lgName" dir="ltr" inputmode="numeric" autocomplete="username" value="${esc(LS.get('lp_id') || '')}"></div>
+  <div class="field"><label for="lgD0">Login code</label><div class="digits">${[0, 1, 2, 3, 4, 5].map(i => `<input id="lgD${i}" inputmode="numeric" maxlength="1" aria-label="Digit ${i + 1}" data-dg="${i}" autocomplete="one-time-code">`).join('')}</div></div>
+  <span class="mute">Ask the admin for the code. It changes every 10 seconds, so type it quickly.</span>
+  ${waiting ? `<div class="note">${slow ? 'No response… make sure the admin has the code page open, and try again.' : 'Checking…'}</div>` : ''}
   <div style="flex:1"></div>
-  <button class="btn" data-act="login" ${S.loginBusy && !slow ? 'disabled' : ''}>دخول</button>
-  <span class="mute" style="text-align:center">بعد الدخول تظل مسجّل على هذا الجهاز</span>
-  <button class="btn2" data-act="adm-open" style="border:0;background:none;color:var(--goldInk)">دخول المسؤول</button>`);
+  <button class="btn" data-act="login" ${S.loginBusy && !slow ? 'disabled' : ''}>Sign in</button>
+  <span class="mute" style="text-align:center">You stay signed in on this device</span>
+  <button class="btn2" data-act="adm-open" style="border:0;background:none;color:var(--goldInk)">Admin sign in</button>`);
 }
 function vAdminLogin() {
-  return loginShell(`<h2 style="font-size:19px">دخول المسؤول</h2>
+  return loginShell(`<h2 style="font-size:19px">Admin sign in</h2>
   ${S.loginMsg ? `<div class="note">${esc(S.loginMsg)}</div>` : ''}
-  <div class="field"><label for="adId">الرقم الوظيفي (ID)</label><input id="adId" inputmode="numeric" dir="ltr" autocomplete="username"></div>
-  <div class="field"><label for="adPw">الرقم السري</label><input id="adPw" type="password" dir="ltr" autocomplete="current-password"></div>
+  <div class="field"><label for="adId">Employee ID</label><input id="adId" inputmode="numeric" dir="ltr" autocomplete="username"></div>
+  <div class="field"><label for="adPw">Password</label><input id="adPw" type="password" dir="ltr" autocomplete="current-password"></div>
   <div style="flex:1"></div>
-  <button class="btn" data-act="adm-login" ${S.loginBusy ? 'disabled' : ''}>دخول</button>
-  <button class="btn2" data-act="adm-close" style="border:0;background:none;color:var(--goldInk)">رجوع لدخول الموظفين</button>`);
+  <button class="btn" data-act="adm-login" ${S.loginBusy ? 'disabled' : ''}>Sign in</button>
+  <button class="btn2" data-act="adm-close" style="border:0;background:none;color:var(--goldInk)">Back to staff sign in</button>`);
 }
 async function adminLogin() {
   const id = $('#adId').value.trim(), pw = $('#adPw').value;
-  if (!/^\d{3,12}$/.test(id)) { toast('اكتب الرقم الوظيفي'); return }
-  if (!pw) { toast('اكتب الرقم السري'); return }
+  if (!/^\d{3,12}$/.test(id)) { toast('Enter employee ID'); return }
+  if (!pw) { toast('Enter password'); return }
   S.loginBusy = true; S.loginMsg = ''; render();
   try { if (auth.currentUser) await signOut(auth); await signInWithEmailAndPassword(auth, idEmail(id), pw); S.adminForm = false }
-  catch (e) { S.loginMsg = 'الرقم الوظيفي أو الرقم السري غير صحيح.' }
+  catch (e) { S.loginMsg = 'Wrong employee ID or password.' }
   S.loginBusy = false; render();
 }
 async function addAdmin() {
   const n = $('#admName').value.trim(), id = $('#admId').value.trim(), pw = $('#admPw').value;
-  if (!n) { toast('اكتب الاسم'); return } if (!/^\d{3,12}$/.test(id)) { toast('اكتب الرقم الوظيفي'); return } if (pw.length < 6) { toast('الرقم السري 6 خانات على الأقل'); return }
+  if (!n) { toast('Enter the name'); return } if (!/^\d{3,12}$/.test(id)) { toast('Enter employee ID'); return } if (pw.length < 6) { toast('Password must be at least 6 characters'); return }
   try {
     const sec = initializeApp(fbCfg, 'sec' + Date.now()); const sa = getAuth(sec);
     let cred;
     try { cred = await createUserWithEmailAndPassword(sa, idEmail(id), pw) }
     catch (e) { if (e && e.code === 'auth/email-already-in-use') { try { cred = await signInWithEmailAndPassword(sa, idEmail(id), pw) } catch (e2) { throw { code: 'old-pw' } } } else throw e }
     await setDoc(doc(db, 'admins', cred.user.uid), { name: n, empId: id, role: $('#admRole').value, at: Date.now(), by: S.me });
-    await signOut(sa); toast('تمت إضافة ' + n);
+    await signOut(sa); toast('Added ' + n);
     $('#admName').value = ''; $('#admId').value = ''; $('#admPw').value = '';
-  } catch (e) { console.error(e); toast(e && e.code === 'old-pw' ? 'هذا الرقم كان مسؤول من قبل. اكتب نفس رقمه السري القديم، أو كلمني أمسحه' : 'تعذر الإضافة') }
+  } catch (e) { console.error(e); toast(e && e.code === 'old-pw' ? 'This ID was an admin before. Use the same old password, or ask the owner to delete it' : 'Couldn’t add') }
 }
 async function doLogin() {
   const name = $('#lgName').value.trim();
   const code = [0, 1, 2, 3, 4, 5].map(i => $('#lgD' + i).value.trim()).join('');
-  if (!/^\d{2,12}$/.test(name)) { toast('اكتب رقمك الوظيفي'); return }
-  if (!/^\d{6}$/.test(code)) { toast('اكتب الرمز كامل (6 أرقام)'); return }
+  if (!/^\d{2,12}$/.test(name)) { toast('Enter your employee ID'); return }
+  if (!/^\d{6}$/.test(code)) { toast('Enter the full code (6 digits)'); return }
   LS.set('lp_id', name);
   S.loginBusy = true; S.loginMsg = ''; render();
   try {
     if (!auth.currentUser) await signInAnonymously(auth);
     await setDoc(doc(db, 'requests', auth.currentUser.uid), { name, code, at: Date.now(), status: 'pending' });
     setTimeout(() => { if (S.mode === 'login') render() }, 21000);
-  } catch (e) { console.error(e); S.loginBusy = false; S.loginMsg = 'تعذر الاتصال، تأكد من الإنترنت.'; render() }
+  } catch (e) { console.error(e); S.loginBusy = false; S.loginMsg = 'Connection failed, check the internet.'; render() }
 }
 
 
 function cfgMissing() {
-  return `<div class="wrap"><div class="card"><b>النظام لسه ما تجهز</b><span class="mute">المسؤول يجهز الموظفين والمناطق والنقاط.</span>${S.isAdmin ? '<button class="btn" data-act="seed">تجهيز الإعدادات الأساسية</button>' : ''}</div></div>`;
+  return `<div class="wrap"><div class="card"><b>The system isn’t ready yet</b><span class="mute">The admin is setting up staff, zones and points.</span>${S.isAdmin ? '<button class="btn" data-act="seed">Set up default settings</button>' : ''}</div></div>`;
 }
 
 /* ---------- shift ---------- */
@@ -353,7 +353,7 @@ function vShift() {
   const sh = myShift();
   if (!sh) return S.startStep === 'handover' ? vHandoverIn() : vStart();
   if (sh.role === 'cr') return vCR(sh);
-  const tabs = `<div class="wrap" style="padding-bottom:0"><div class="chips"><button class="chip ${S.shTab !== 'cr' ? 'on' : ''}" data-act="shtab" data-v="p">الجولات والتشييك</button><button class="chip ${S.shTab === 'cr' ? 'on' : ''}" data-act="shtab" data-v="cr">غرفة التحكم (CR)</button></div></div>`;
+  const tabs = `<div class="wrap" style="padding-bottom:0"><div class="chips"><button class="chip ${S.shTab !== 'cr' ? 'on' : ''}" data-act="shtab" data-v="p">Rounds & checks</button><button class="chip ${S.shTab === 'cr' ? 'on' : ''}" data-act="shtab" data-v="cr">Control Room (CR)</button></div></div>`;
   return tabs + (S.shTab === 'cr' ? vCR(sh) : vRound(sh));
 }
 function vStart() {
@@ -362,26 +362,26 @@ function vStart() {
   const np = zonesFor(S.pickType).reduce((a, z) => a + (z.points || []).length, 0);
   const night = zonesFor('night').filter(z => z.kind === 'night').map(z => z.name);
   return `<div class="wrap">
-  <div class="hero"><span class="sub">${new Date().getHours() < 12 ? 'صباح الخير' : 'مساء الخير'}</span><b style="font-size:24px">${esc(S.me)}</b><span class="sub">${esc(fD.format(new Date()))}</span></div>
-  <h1 style="font-size:18px">اختر الشفت</h1>
-  ${TYPES.map(k => `<button class="opt ${S.pickType === k ? 'on' : ''}" data-act="ptype" data-v="${k}" aria-pressed="${S.pickType === k}"><span style="display:flex;flex-direction:column"><b>${esc(T[k]?.name || k)}</b><span class="mute" dir="ltr" style="text-align:right">${esc(T[k]?.hours || '')}</span></span><span class="dot"></span></button>`).join('')}
-  ${S.pickType !== 'night' ? `<label class="check"><input type="checkbox" id="pBetween" ${S.pickBetween ? 'checked' : ''}> دوامي Between (من 12 الظهر إلى 8 المساء)</label>` : ''}
-  ${S.pickType === 'night' && night.length && S.pickRole === 'patrol' ? `<div class="note">شفت النايت يضيف نقاط إضافية: ${esc(night.join('، '))}</div>` : ''}
-  ${S.pickRole === 'patrol' ? `<div class="grid3"><div class="stat"><b>${t.rounds || 0}</b><span>جولات</span></div><div class="stat"><b>${np}</b><span>نقطة بالجولة</span></div><div class="stat"><b>${t.minutes || 0}</b><span>دقيقة للجولة</span></div></div>` : ''}
-  <button class="btn" data-act="next-start">التالي</button></div>`;
+  <div class="hero"><span class="sub">${new Date().getHours() < 12 ? 'Good morning' : 'Good evening'}</span><b style="font-size:24px">${esc(S.me)}</b><span class="sub">${esc(fD.format(new Date()))}</span></div>
+  <h1 style="font-size:18px">Choose your shift</h1>
+  ${TYPES.map(k => `<button class="opt ${S.pickType === k ? 'on' : ''}" data-act="ptype" data-v="${k}" aria-pressed="${S.pickType === k}"><span style="display:flex;flex-direction:column"><b>${esc(T[k]?.name || k)}</b><span class="mute" dir="ltr" style="text-align:start">${esc(T[k]?.hours || '')}</span></span><span class="dot"></span></button>`).join('')}
+  ${S.pickType !== 'night' ? `<label class="check"><input type="checkbox" id="pBetween" ${S.pickBetween ? 'checked' : ''}> I’m on Between (12 PM – 8 PM)</label>` : ''}
+  ${S.pickType === 'night' && night.length && S.pickRole === 'patrol' ? `<div class="note">Night shift adds extra points: ${esc(night.join(', '))}</div>` : ''}
+  ${S.pickRole === 'patrol' ? `<div class="grid3"><div class="stat"><b>${t.rounds || 0}</b><span>Rounds</span></div><div class="stat"><b>${np}</b><span>Points per round</span></div><div class="stat"><b>${t.minutes || 0}</b><span>Minutes per round</span></div></div>` : ''}
+  <button class="btn" data-act="next-start">Next</button></div>`;
 }
 const eqTaker = (type, date) => S.shifts.filter(x => x.type === type && x.date === date && x.eqTaker).sort((a, b) => a.startAt - b.startAt)[0];
 function vHandoverIn() {
   const H = openHandovers(); const tk = eqTaker(S.pickType, shiftDate(S.pickType, Date.now())); const eq = tk ? [] : (S.cfg.equipment || []);
   return `<div class="wrap">
-  <div class="hero"><span class="sub">${esc(S.cfg.shiftTypes[S.pickType]?.name || '')} · ${S.pickBetween ? 'Between' : ''}</span><b style="font-size:22px">استلام الشفت</b></div>
-  <div class="row"><h2 style="font-size:16px">بنود التسليم المفتوحة</h2>${H.length ? `<span class="pill bad">${H.length} مفتوحة</span>` : '<span class="pill ok">لا يوجد</span>'}</div>
+  <div class="hero"><span class="sub">${esc(S.cfg.shiftTypes[S.pickType]?.name || '')} · ${S.pickBetween ? 'Between' : ''}</span><b style="font-size:22px">Shift takeover</b></div>
+  <div class="row"><h2 style="font-size:16px">Open handover items</h2>${H.length ? `<span class="pill bad">${H.length} open</span>` : '<span class="pill ok">None</span>'}</div>
   ${H.map(hoCard).join('')}
-  ${tk ? `<div class="note">العهدة استلمها ${esc(tk.staff)} الساعة ${tm(tk.startAt)}</div>` : ''}
-  ${eq.length ? `<h2 style="font-size:16px">استلام العهدة</h2><span class="mute">أنت أول واحد في الشفت، فاستلام العهدة عليك</span><div class="grid2">${eq.map((e, i) => `<label class="check card" style="padding:8px 12px;flex-direction:row"><input type="checkbox" data-eq="${i}" ${S.equip[i] ? 'checked' : ''}> ${esc(e)}</label>`).join('')}</div>` : ''}
-  <div class="row" style="flex-wrap:nowrap"><button class="btn2" style="flex:1" data-act="back-start">رجوع</button><button class="btn" style="flex:2" data-act="start">${IC.play} استلمت · ابدأ الشفت</button></div></div>`;
+  ${tk ? `<div class="note">Equipment received by ${esc(tk.staff)} at ${tm(tk.startAt)}</div>` : ''}
+  ${eq.length ? `<h2 style="font-size:16px">Equipment takeover</h2><span class="mute">You’re the first in the shift, so the equipment is on you</span><div class="grid2">${eq.map((e, i) => `<label class="check card" style="padding:8px 12px;flex-direction:row"><input type="checkbox" data-eq="${i}" ${S.equip[i] ? 'checked' : ''}> ${esc(e)}</label>`).join('')}</div>` : ''}
+  <div class="row" style="flex-wrap:nowrap"><button class="btn2" style="flex:1" data-act="back-start">Back</button><button class="btn" style="flex:2" data-act="start">${IC.play} Received · Start shift</button></div></div>`;
 }
-const hoCard = h => `<div class="card" style="gap:8px"><b style="font-size:15px">${esc(h.text)}</b><span class="mute" style="font-size:12px">${esc(h.by)} · ${esc(S.cfg?.shiftTypes?.[h.type]?.label || '')} · ${tm(h.at)} · ${esc(h.date ? fDay(h.date) : '')}</span>${h.status === 'open' ? `<button class="btn2" data-act="ho-close" data-v="${esc(h.id)}" style="background:var(--okBg);color:var(--okInk);border-color:var(--okBg)">تم الحل</button>` : `<span class="mute" style="font-size:12px">تم الحل: ${esc(h.closedBy || '')} · ${tm(h.closedAt)}</span>`}</div>`;
+const hoCard = h => `<div class="card" style="gap:8px"><b style="font-size:15px">${esc(h.text)}</b><span class="mute" style="font-size:12px">${esc(h.by)} · ${esc(S.cfg?.shiftTypes?.[h.type]?.label || '')} · ${tm(h.at)} · ${esc(h.date ? fDay(h.date) : '')}</span>${h.status === 'open' ? `<button class="btn2" data-act="ho-close" data-v="${esc(h.id)}" style="background:var(--okBg);color:var(--okInk);border-color:var(--okBg)">Resolved</button>` : `<span class="mute" style="font-size:12px">Resolved: ${esc(h.closedBy || '')} · ${tm(h.closedAt)}</span>`}</div>`;
 
 function shiftEnd(sh) {
   const p = String(sh.hours || '').split(/[–-]/).pop().trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i); if (!p) return null;
@@ -389,58 +389,58 @@ function shiftEnd(sh) {
   const d = new Date(sh.startAt); d.setHours(h, +p[2], 0, 0); if (d.getTime() <= sh.startAt) d.setDate(d.getDate() + 1);
   return d.getTime();
 }
-const hhmm = ms => { if (ms <= 0) return 'انتهى الدوام'; const m = Math.ceil(ms / 60000); return Math.floor(m / 60) + ' ساعة و ' + (m % 60) + ' دقيقة' };
+const hhmm = ms => { if (ms <= 0) return 'Shift over'; const m = Math.ceil(ms / 60000); return Math.floor(m / 60) + ' h ' + (m % 60) + ' min' };
 function shiftHead(sh, extra) {
   const e = shiftEnd(sh);
-  return `<div class="row"><span class="sub">${esc(({ am: 'شفت الصباح', between: 'شفت Between', pm: 'شفت PM', night: 'شفت النايت' })[sh.type] || sh.typeLabel)}${sh.between ? ' (Between)' : ''} · بدأ الساعة ${tm(sh.startAt)}</span>${extra || ''}</div>${e ? `<div class="row"><span class="sub">باقي على نهاية الدوام</span><b data-shend="${e}">${hhmm(e - Date.now())}</b></div>` : ''}`;
+  return `<div class="row"><span class="sub">${esc(({ am: 'Morning Shift', between: 'Between Shift', pm: 'PM Shift', night: 'Night Shift' })[sh.type] || sh.typeLabel)}${sh.between ? ' (Between)' : ''} · started at ${tm(sh.startAt)}</span>${extra || ''}</div>${e ? `<div class="row"><span class="sub">Time left in shift</span><b data-shend="${e}">${hhmm(e - Date.now())}</b></div>` : ''}`;
 }
 function shiftHeadOld(sh, extra) {
-  return `<div class="row"><span class="sub">${esc(({ am: 'شفت الصباح', between: 'شفت Between', pm: 'شفت PM', night: 'شفت النايت' })[sh.type] || sh.typeLabel)} · بدأ الساعة ${tm(sh.startAt)}</span>${extra || ''}</div>`;
+  return `<div class="row"><span class="sub">${esc(({ am: 'Morning Shift', between: 'Between Shift', pm: 'PM Shift', night: 'Night Shift' })[sh.type] || sh.typeLabel)} · started at ${tm(sh.startAt)}</span>${extra || ''}</div>`;
 }
 function vRound(sh) {
   const r = curRound(sh); const Pp = pts(sh); const n = r ? r.n : (sh.rounds || []).length;
   const done = r ? doneIn(sh, r.n) : 0; const pct = Pp.length ? Math.round(done / Pp.length * 100) : 0;
   const left = r ? r.startAt + sh.minutes * 60000 - Date.now() : 0;
   const H = openHandovers();
-  let h = `<div class="wrap"><div class="hero">${shiftHead(sh, `<span class="pill" style="background:#3A352C;color:#F5F1EA">الجولة ${r ? r.n : Math.min(n + 1, sh.roundsRequired)} من ${sh.roundsRequired}</span>`)}`;
-  if (r) h += `<div class="row" style="align-items:flex-end"><div style="display:flex;flex-direction:column"><span class="sub" id="tl">${left < 0 ? 'تجاوزت الوقت المحدد' : 'الوقت المتبقي للجولة'}</span><span class="big" data-deadline="${r.startAt + sh.minutes * 60000}" style="${left < 0 ? 'color:#E9C77B' : ''}">${mmss(left)}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end"><b style="font-size:26px">${done} / ${Pp.length}</b><span class="sub">نقطة مكتملة</span></div></div><div class="bar"><i style="width:${pct}%"></i></div>`;
-  else h += `<b style="font-size:20px">${n >= sh.roundsRequired ? 'أكملت كل الجولات المطلوبة' : 'لا توجد جولة جارية'}</b><span class="sub">الجولات المنتهية: ${n} من ${sh.roundsRequired}</span>`;
+  let h = `<div class="wrap"><div class="hero">${shiftHead(sh, `<span class="pill" style="background:#3A352C;color:#F5F1EA">Round ${r ? r.n : Math.min(n + 1, sh.roundsRequired)} of ${sh.roundsRequired}</span>`)}`;
+  if (r) h += `<div class="row" style="align-items:flex-end"><div style="display:flex;flex-direction:column"><span class="sub" id="tl">${left < 0 ? 'Time exceeded' : 'Time left for this round'}</span><span class="big" data-deadline="${r.startAt + sh.minutes * 60000}" style="${left < 0 ? 'color:#E9C77B' : ''}">${mmss(left)}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end"><b style="font-size:26px">${done} / ${Pp.length}</b><span class="sub">Points done</span></div></div><div class="bar"><i style="width:${pct}%"></i></div>`;
+  else h += `<b style="font-size:20px">${n >= sh.roundsRequired ? 'All required rounds done' : 'No round in progress'}</b><span class="sub">Finished rounds: ${n} of ${sh.roundsRequired}</span>`;
   h += `</div>`;
-  const AS = myAssigned(); if (AS.length) h += `<button class="item" data-act="go" data-v="task"><span class="tx"><b>مهام من الإدارة</b><span class="mute">اضغط للعرض</span></span><span class="pill warn">${AS.length}</span></button>`;
-  if (H.length) h += `<button class="item" data-act="ho-list"><span class="tx"><b>بنود التسليم المفتوحة</b><span class="mute">اضغط للعرض</span></span><span class="pill bad">${H.length}</span></button>`;
+  const AS = myAssigned(); if (AS.length) h += `<button class="item" data-act="go" data-v="task"><span class="tx"><b>Tasks from management</b><span class="mute">Tap to view</span></span><span class="pill warn">${AS.length}</span></button>`;
+  if (H.length) h += `<button class="item" data-act="ho-list"><span class="tx"><b>Open handover items</b><span class="mute">Tap to view</span></span><span class="pill bad">${H.length}</span></button>`;
   if (r) {
-    h += `<h2 style="font-size:16px">المناطق</h2><div class="list">` + (sh.zones || []).map(z => {
+    h += `<h2 style="font-size:16px">Zones</h2><div class="list">` + (sh.zones || []).map(z => {
       const zp = z.points || []; const d = zp.filter(p => sh.checks?.[key(r.n, p.id)]).length;
       const bad = zp.some(p => sh.checks?.[key(r.n, p.id)]?.ok === false);
       const cls = d === zp.length ? 'ok' : d ? 'warn' : 'mute'; const open = S.openZ === z.id;
-      return `<div class="zone"><button class="zh" data-act="zone" data-v="${esc(z.id)}" aria-expanded="${open}"><span class="badge ${cls}">${d === zp.length ? IC.check : d ? IC.alert : IC.dash}</span><span class="nm"><b>${esc(z.name)}</b><span>${z.kind !== 'normal' ? KIND[z.kind] + ' · ' : ''}${d === zp.length ? 'مكتملة' : d ? 'باقي ' + (zp.length - d) : 'لم تبدأ'}${bad ? ' · فيها ملاحظة' : ''}</span></span><b class="mute">${d}/${zp.length}</b></button>${open ? `<div class="pts">${zp.map(p => { const c = sh.checks?.[key(r.n, p.id)]; return `<button class="pt" data-act="pt" data-v="${esc(p.id)}"><span>${esc(p.name)}</span>${c ? (c.ok ? `<span class="pill ok">${tm(c.at)}</span>` : `<span class="pill bad">ملاحظة · ${tm(c.at)}</span>`) : '<span class="pill mute">تشييك</span>'}</button>` }).join('')}</div>` : ''}</div>`;
+      return `<div class="zone"><button class="zh" data-act="zone" data-v="${esc(z.id)}" aria-expanded="${open}"><span class="badge ${cls}">${d === zp.length ? IC.check : d ? IC.alert : IC.dash}</span><span class="nm"><b>${esc(z.name)}</b><span>${z.kind !== 'normal' ? KIND[z.kind] + ' · ' : ''}${d === zp.length ? 'Completed' : d ? 'Left ' + (zp.length - d) : 'Not started'}${bad ? ' · has observation' : ''}</span></span><b class="mute">${d}/${zp.length}</b></button>${open ? `<div class="pts">${zp.map(p => { const c = sh.checks?.[key(r.n, p.id)]; return `<button class="pt" data-act="pt" data-v="${esc(p.id)}"><span>${esc(p.name)}</span>${c ? (c.ok ? `<span class="pill ok">${tm(c.at)}</span>` : `<span class="pill bad">Observation · ${tm(c.at)}</span>`) : '<span class="pill mute">Check</span>'}</button>` }).join('')}</div>` : ''}</div>`;
     }).join('') + `</div>`;
-    h += `<div class="row" style="flex-wrap:nowrap"><button class="btn2" style="flex:1" data-act="end-round">إنهاء الجولة</button><button class="btn2 btn-bad" data-act="new-inc">+ ملاحظة</button></div>`;
+    h += `<div class="row" style="flex-wrap:nowrap"><button class="btn2" style="flex:1" data-act="end-round">End round</button><button class="btn2 btn-bad" data-act="new-inc">+ Note</button></div>`;
   } else {
-    if (n < sh.roundsRequired) h += `<button class="btn" data-act="start-round">${IC.play} ابدأ الجولة ${n + 1}</button>`;
-    else h += `<button class="btn2" data-act="start-round">جولة إضافية</button>`;
-    if (n) h += `<div class="card"><b>الجولات</b>${(sh.rounds || []).map(x => `<div class="row"><span>الجولة ${x.n} · ${tm(x.startAt)} – ${tm(x.endAt)}</span><span>${doneIn(sh, x.n)}/${Pp.length} ${pill(x.status)}</span></div>`).join('')}</div>`;
-    h += `<button class="btn2 btn-bad" data-act="new-inc">+ ملاحظة / مشكلة</button>`;
+    if (n < sh.roundsRequired) h += `<button class="btn" data-act="start-round">${IC.play} Start round ${n + 1}</button>`;
+    else h += `<button class="btn2" data-act="start-round">Extra round</button>`;
+    if (n) h += `<div class="card"><b>Rounds</b>${(sh.rounds || []).map(x => `<div class="row"><span>Round ${x.n} · ${tm(x.startAt)} – ${tm(x.endAt)}</span><span>${doneIn(sh, x.n)}/${Pp.length} ${pill(x.status)}</span></div>`).join('')}</div>`;
+    h += `<button class="btn2 btn-bad" data-act="new-inc">+ Note / Issue</button>`;
   }
   if (sh.closingList) h += vClosing(sh);
-  h += `<div class="grid2"><button class="btn2" data-act="new-ho">+ بند تسليم</button><button class="btn2" data-act="end-shift">إنهاء الشفت</button></div></div>`;
+  h += `<div class="grid2"><button class="btn2" data-act="new-ho">+ Handover item</button><button class="btn2" data-act="end-shift">End shift</button></div></div>`;
   return h;
 }
 function vClosing(sh) {
   const L = sh.closingList; const full = L.filter(a => clAreaDone(sh, a) === a.items.length).length;
-  let h = `<div class="hero" style="margin-top:6px"><span class="sub">بعد التأكد من إغلاق جميع المطاعم والمرافق</span><div class="row" style="align-items:flex-end"><b style="font-size:20px">تشييك الإغلاق</b><b style="font-size:22px">${full} / ${L.length}</b></div><div class="bar"><i style="width:${Math.round(full / L.length * 100)}%"></i></div><span class="sub">مرة وحدة في الشفت · المناطق المكتملة</span></div><div class="list">`;
+  let h = `<div class="hero" style="margin-top:6px"><span class="sub">After making sure all restaurants and facilities are closed</span><div class="row" style="align-items:flex-end"><b style="font-size:20px">Closing checklist</b><b style="font-size:22px">${full} / ${L.length}</b></div><div class="bar"><i style="width:${Math.round(full / L.length * 100)}%"></i></div><span class="sub">Once per shift · areas completed</span></div><div class="list">`;
   h += L.map(a => {
     const d = clAreaDone(sh, a), n = a.items.length; const bad = a.items.some(i => sh.closing?.[i.id]?.ok === false);
     const cls = d === n ? 'ok' : d ? 'warn' : 'mute'; const open = S.openZ === a.id;
-    return `<div class="zone"><button class="zh" data-act="zone" data-v="${esc(a.id)}" aria-expanded="${open}"><span class="badge ${cls}">${d === n ? IC.check : d ? IC.alert : IC.dash}</span><span class="nm"><b>${esc(a.name)}</b><span>${d === n ? 'مكتملة' : d ? 'باقي ' + (n - d) : 'لم تبدأ'}${bad ? ' · فيها ملاحظة' : ''}</span></span><b class="mute">${d}/${n}</b></button>${open ? `<div class="pts">${a.items.map(i => clRow(sh, i)).join('')}</div>` : ''}</div>`;
+    return `<div class="zone"><button class="zh" data-act="zone" data-v="${esc(a.id)}" aria-expanded="${open}"><span class="badge ${cls}">${d === n ? IC.check : d ? IC.alert : IC.dash}</span><span class="nm"><b>${esc(String(a.name).split(' · ').pop())}</b><span>${d === n ? 'Completed' : d ? 'Left ' + (n - d) : 'Not started'}${bad ? ' · has observation' : ''}</span></span><b class="mute">${d}/${n}</b></button>${open ? `<div class="pts">${a.items.map(i => clRow(sh, i)).join('')}</div>` : ''}</div>`;
   }).join('');
-  return h + `</div><button class="btn2" style="border-color:var(--gold);color:var(--goldInk)" data-act="cl-print" data-v="${esc(sh.id)}">طباعة تشييك الإغلاق</button>`;
+  return h + `</div><button class="btn2" style="border-color:var(--gold);color:var(--goldInk)" data-act="cl-print" data-v="${esc(sh.id)}">Print closing checklist</button>`;
 }
 function clRow(sh, i) {
   const c = sh.closing?.[i.id]; const ed = S.ck?.cl && S.ck.pid === i.id;
   const okOn = c?.ok === true, badOn = ed || c?.ok === false;
-  let h = `<div class="clrow${badOn ? ' bad' : ''}"><div class="clline"><span class="cltx">${esc(i.name)}${c ? `<small>${tm(c.at)}</small>` : ''}</span><button class="clb ok${okOn ? ' on' : ''}" data-act="cl-ok" data-v="${esc(i.id)}" aria-pressed="${okOn}">✓ صح</button><button class="clb bad${badOn ? ' on' : ''}" data-act="cl-note" data-v="${esc(i.id)}" aria-pressed="${badOn}">ملاحظة</button></div>`;
-  if (ed) h += `<div class="field"><label for="clNote">النوت</label><textarea id="clNote" placeholder="اكتب الملاحظة">${esc(S.ck.note || '')}</textarea></div>${photoField('ck', S.ck.photo ? [S.ck.photo] : [], 'الصورة (إلزامية)')}<div class="row" style="flex-wrap:nowrap"><button class="btn2" style="flex:1" data-act="cl-cancel">إلغاء</button><button class="btn" style="flex:1;min-height:44px" data-act="cl-save">حفظ الملاحظة</button></div>`;
+  let h = `<div class="clrow${badOn ? ' bad' : ''}"><div class="clline"><span class="cltx">${esc(i.en || i.name)}${c ? `<small>${tm(c.at)}</small>` : ''}</span><button class="clb ok${okOn ? ' on' : ''}" data-act="cl-ok" data-v="${esc(i.id)}" aria-pressed="${okOn}">✓ OK</button><button class="clb bad${badOn ? ' on' : ''}" data-act="cl-note" data-v="${esc(i.id)}" aria-pressed="${badOn}">Issue</button></div>`;
+  if (ed) h += `<div class="field"><label for="clNote">Note</label><textarea id="clNote" placeholder="Write the note">${esc(S.ck.note || '')}</textarea></div>${photoField('ck', S.ck.photo ? [S.ck.photo] : [], 'Photo (required)')}<div class="row" style="flex-wrap:nowrap"><button class="btn2" style="flex:1" data-act="cl-cancel">Cancel</button><button class="btn" style="flex:1;min-height:44px" data-act="cl-save">Save note</button></div>`;
   else if (c && !c.ok) h += `<div class="clnote">${esc(c.note || '')}</div>${c.photo ? `<div class="photos">${imgTag(c.photo)}</div>` : ''}`;
   return h + `</div>`;
 }
@@ -458,16 +458,16 @@ function clNoteOpen(id) {
 async function clSave() {
   const sh = myShift(); const c = S.ck; if (!sh || !c) return;
   c.note = ($('#clNote')?.value || '').trim();
-  if (c.uploading) { toast('انتظر رفع الصورة'); return }
-  if (!c.note) { toast('اكتب النوت'); return }
-  if (!c.photo) { toast('أرفق صورة'); return }
+  if (c.uploading) { toast('Wait for the photo to upload'); return }
+  if (!c.note) { toast('Write the note'); return }
+  if (!c.photo) { toast('Attach a photo'); return }
   const rec = { at: Date.now(), ok: false, note: c.note, photo: c.photo, by: S.me };
   S.ck = null;
-  try { await W(() => updateDoc(doc(db, 'shifts', sh.id), { ['closing.' + c.pid]: rec }), 'تم حفظ الملاحظة') } catch (e) { }
+  try { await W(() => updateDoc(doc(db, 'shifts', sh.id), { ['closing.' + c.pid]: rec }), 'Note saved') } catch (e) { }
   render();
 }
 async function printClosing(list) {
-  list = list.filter(s => s.closingList); if (!list.length) { toast('ما فيه تشييك إغلاق لهذا الشفت'); return }
+  list = list.filter(s => s.closingList); if (!list.length) { toast('No closing checklist for this shift'); return }
   const T = S.cfg.shiftTypes || {}; const en = t => String(t || '').split(' · ').pop();
   const dEn = d => { try { return new Date(d + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }) } catch (e) { return d } };
   const tE = t => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
@@ -490,7 +490,7 @@ async function printClosing(list) {
     h += `<div class="pr-sign"><span>Officer signature: ____________</span><span>Supervisor signature: ____________</span></div></section>`;
   }
   let el = $('#printArea'); if (!el) { el = document.createElement('div'); el.id = 'printArea'; document.body.appendChild(el) }
-  el.innerHTML = `<div class="pr-bar"><button class="btn2" data-act="pr-close">رجوع</button><button class="btn" data-act="pr-go">طباعة / PDF</button></div>${h}`;
+  el.innerHTML = `<div class="pr-bar"><button class="btn2" data-act="pr-close">Back</button><button class="btn" data-act="pr-go">Print / PDF</button></div>${h}`;
   el.hidden = false; document.body.classList.add('printing'); scrollTo(0, 0);
   const ids = [...el.querySelectorAll('img[data-ph]')].map(i => i.dataset.ph);
   await Promise.all(ids.map(async id => { const d = await photoData(id); el.querySelectorAll(`img[data-ph="${CSS.escape(id)}"]`).forEach(x => { if (d) x.src = d }) }));
@@ -500,23 +500,23 @@ const chatSeen = c => +(LS.get('lp_chat_' + c) || 0);
 const chatUnread = c => (S.chat || []).filter(m => m.ch === c && m.at > chatSeen(c) && m.uid !== S.user?.uid).length;
 const chatCur = () => { const t = S.chatCh || myShift()?.type || guessType(); return t === 'between' ? 'am' : t };
 function chatMsgs(c) {
-  const L = (S.chat || []).filter(m => m.ch === c); if (!L.length) return '<div class="empty">ابدأ الدردشة مع الشفت</div>';
+  const L = (S.chat || []).filter(m => m.ch === c); if (!L.length) return '<div class="empty">Start chatting with the shift</div>';
   let last = '';
   return L.map(m => {
     const d = fDay(dayStr(new Date(m.at))); const sep = d !== last ? `<div class="cday">${esc(d)}</div>` : ''; last = d;
     const me = m.uid === S.user?.uid;
-    if (m.kind === 'posts') return sep + `<div class="msg posts"><b>التقسيمة · ${tm(m.at)} · من ${me ? 'أنت' : esc(m.by)}</b>${(m.posts || []).map(p => `<div class="prow"><span>${esc(p.name)}</span><span class="pill">${esc(p.post)}</span></div>`).join('')}</div>`;
-    return sep + `<div class="msg${me ? ' me' : ''}"><b>${me ? 'أنت' : esc(m.by)}${m.role ? ' · ' + esc(m.role) : ''} · ${tm(m.at)}</b>${m.text ? `<span>${esc(m.text)}</span>` : ''}${m.photo ? imgTag(m.photo, 'cimg') : ''}</div>`;
+    if (m.kind === 'posts') return sep + `<div class="msg posts"><b>Post rotation · ${tm(m.at)} · by ${me ? 'You' : esc(m.by)}</b>${(m.posts || []).map(p => `<div class="prow"><span>${esc(p.name)}</span><span class="pill">${esc(p.post)}</span></div>`).join('')}</div>`;
+    return sep + `<div class="msg${me ? ' me' : ''}"><b>${me ? 'You' : esc(m.by)}${m.role ? ' · ' + esc(m.role) : ''} · ${tm(m.at)}</b>${m.text ? `<span>${esc(m.text)}</span>` : ''}${m.photo ? imgTag(m.photo, 'cimg') : ''}</div>`;
   }).join('');
 }
 function chatTabs() { const T = S.cfg.shiftTypes || {}, c = chatCur(); return TYPES.map(k => { const u = chatUnread(k); return `<button class="chip ${c === k ? 'on' : ''}" data-act="chat-ch" data-v="${k}">${esc(T[k]?.label || k)}${u && k !== c ? ` <b class="nb">${u}</b>` : ''}</button>` }).join('') }
 function vChat() {
   const c = chatCur(); LS.set('lp_chat_' + c, Date.now());
-  return `<div class="wrap chatw"><div class="chips" id="chatTabs">${chatTabs()}</div><span class="mute">دردشة شفت ${esc(S.cfg.shiftTypes?.[c]?.name || c)} · يشوفها كل التيم والإدارة</span>
-  ${postsDue(c) ? `<div class="note">صار لها ساعتين أو أكثر من آخر تقسيمة، سوّوا تقسيمة جديدة</div>` : ''}
-  <button class="btn2" style="border-color:var(--gold);color:var(--goldInk)" data-act="posts-open">+ التقسيمة (كل ساعتين)</button>
+  return `<div class="wrap chatw"><div class="chips" id="chatTabs">${chatTabs()}</div><span class="mute">Shift chat ${esc(S.cfg.shiftTypes?.[c]?.name || c)} · visible to the whole team and management</span>
+  ${postsDue(c) ? `<div class="note">It’s been 2+ hours since the last rotation, post a new one</div>` : ''}
+  <button class="btn2" style="border-color:var(--gold);color:var(--goldInk)" data-act="posts-open">+ Post rotation (every 2 hours)</button>
   <div class="clist" id="chatList">${chatMsgs(c)}</div>
-  <div class="cbox">${S.chatPhoto ? `<div class="photos">${imgTag(S.chatPhoto)}<button class="btn2" data-act="chat-unph" style="min-height:36px">شيل الصورة</button></div>` : ''}<div class="crow"><textarea id="chatIn" rows="1" placeholder="اكتب رسالة…">${esc(S.chatDraft)}</textarea><label class="cph" aria-label="إرفاق صورة">صورة<input type="file" accept="image/*" data-up="chat"></label><button class="btn" data-act="chat-send" style="min-height:44px">إرسال</button></div></div></div>`;
+  <div class="cbox">${S.chatPhoto ? `<div class="photos">${imgTag(S.chatPhoto)}<button class="btn2" data-act="chat-unph" style="min-height:36px">Remove photo</button></div>` : ''}<div class="crow"><textarea id="chatIn" rows="1" placeholder="Type a message…">${esc(S.chatDraft)}</textarea><label class="cph" aria-label="Attach photo">Photo<input type="file" accept="image/*" data-up="chat"></label><button class="btn" data-act="chat-send" style="min-height:44px">Send</button></div></div></div>`;
 }
 const POSTS = ['Patrolling', 'Control Room (CR)', 'B Level', 'Gate', 'Lobby', 'Loading Area'];
 const lastPosts = c => [...(S.chat || [])].reverse().find(m => m.ch === c && m.kind === 'posts');
@@ -531,20 +531,20 @@ function drawPosts() {
   const onShift = [...new Set(S.shifts.filter(x => !x.endAt && (x.type === f.ch || (f.ch === 'am' && x.type === 'between'))).map(x => x.staff))];
   const names = [...new Set([...onShift, ...(S.cfg.staff || [])])].filter(Boolean);
   const n = Object.keys(f.map).length;
-  openSheet(`${head2('التقسيمة · ' + esc(T[f.ch]?.label || f.ch))}
-  <span class="lbl">1. اختر الاسم</span>
+  openSheet(`${head2('Post rotation · ' + esc(T[f.ch]?.label || f.ch))}
+  <span class="lbl">1. Choose a name</span>
   <div class="chips">${names.map(x => `<button class="chip pn${f.sel === x ? ' on' : ''}${f.map[x] ? ' set' : ''}" data-act="po-name" data-v="${esc(x)}">${esc(x)}${f.map[x] ? ` · <small>${esc(f.map[x])}</small>` : ''}</button>`).join('')}</div>
-  <span class="lbl">2. اختر مكانه${f.sel ? ': ' + esc(f.sel) : ''}</span>
+  <span class="lbl">2. Choose the post${f.sel ? ': ' + esc(f.sel) : ''}</span>
   <div class="chips">${POSTS.map(p => `<button class="chip${f.sel && f.map[f.sel] === p ? ' on' : ''}" data-act="po-post" data-v="${esc(p)}">${esc(p)}</button>`).join('')}</div>
-  <button class="btn" data-act="posts-send">إرسال${n ? ' (' + n + ')' : ''}</button>`);
+  <button class="btn" data-act="posts-send">Send${n ? ' (' + n + ')' : ''}</button>`);
 }
 async function postsSend() {
   const f = S.form; if (!f) return;
   const rows = Object.entries(f.map).map(([name, post]) => ({ name, post }));
-  if (!rows.length) { toast('اختر الأسماء وأماكنهم أول'); return }
-  const m = { ch: f.ch, kind: 'posts', posts: rows, text: rows.map(r => r.name + ': ' + r.post).join(' | ').slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: S.role === 'management' ? 'الإدارة' : '', at: Date.now() };
+  if (!rows.length) { toast('Choose names and posts first'); return }
+  const m = { ch: f.ch, kind: 'posts', posts: rows, text: rows.map(r => r.name + ': ' + r.post).join(' | ').slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: S.role === 'management' ? 'Management' : '', at: Date.now() };
   closeSheet();
-  try { await W(() => addDoc(collection(db, 'chat'), m), 'انرسلت التقسيمة') } catch (e) { }
+  try { await W(() => addDoc(collection(db, 'chat'), m), 'Rotation sent') } catch (e) { }
   chatScroll();
 }
 function chatScroll() { const l = $('#chatList'); if (l) l.scrollTop = l.scrollHeight }
@@ -554,8 +554,8 @@ function chatUpdate() {
 }
 async function chatSend() {
   const t = ($('#chatIn')?.value || '').trim(); if (!t && !S.chatPhoto) return;
-  if (S.chatUploading) { toast('انتظر رفع الصورة'); return }
-  const m = { ch: chatCur(), text: t.slice(0, 1000), photo: S.chatPhoto || null, by: S.me, uid: S.user.uid, role: S.role === 'management' ? 'الإدارة' : '', at: Date.now() };
+  if (S.chatUploading) { toast('Wait for the photo to upload'); return }
+  const m = { ch: chatCur(), text: t.slice(0, 1000), photo: S.chatPhoto || null, by: S.me, uid: S.user.uid, role: S.role === 'management' ? 'Management' : '', at: Date.now() };
   S.chatDraft = ''; S.chatPhoto = null; const inp = $('#chatIn'); if (inp) inp.value = '';
   try { await W(() => addDoc(collection(db, 'chat'), m)) } catch (e) { S.chatDraft = t; }
   render(); chatScroll();
@@ -563,40 +563,40 @@ async function chatSend() {
 const hasCR = s => s.role === 'cr' || (s.cr && ((s.cr.code && s.cr.code !== 'none') || (s.cr.log || []).length || Object.values(s.cr.lobby || {}).some(v => v !== '' && v != null)));
 function vCR(sh) {
   const cr = sh.cr || {}; const lb = cr.lobby || {}; const H = openHandovers();
-  return `<div class="wrap"><div class="hero">${shiftHead(sh)}<b style="font-size:22px">غرفة التحكم · Control Room</b></div>
-  ${H.length ? `<button class="item" data-act="ho-list"><span class="tx"><b>بنود التسليم المفتوحة</b><span class="mute">اضغط للعرض</span></span><span class="pill bad">${H.length}</span></button>` : ''}
-  <span class="lbl">حالة الشفت</span>
-  <div class="chips"><button class="chip ${(cr.code || 'none') === 'none' ? 'on' : ''}" data-act="crcode" data-v="none">لا يوجد</button><button class="chip y ${cr.code === 'yellow' ? 'on' : ''}" data-act="crcode" data-v="yellow">Code Yellow</button><button class="chip r ${cr.code === 'red' ? 'on' : ''}" data-act="crcode" data-v="red">Code Red</button></div>
-  <span class="lbl">سجل الكاميرات والإنذارات</span>
-  <div class="card" style="gap:8px">${(cr.log || []).length ? cr.log.map(l => `<div class="row" style="flex-wrap:nowrap;align-items:flex-start"><span class="mute" style="flex:none;width:64px">${tm(l.at)}</span><span style="flex:1">${esc(l.text)}</span></div>`).join('') : '<span class="mute">لا يوجد</span>'}
-   <div class="field"><label for="crText">إضافة</label><textarea id="crText" placeholder="مثال: مراجعة كاميرات Spiaggia بخصوص الثلاجة رقم 5"></textarea></div><button class="btn2" data-act="crlog">+ إضافة للسجل</button></div>
-  <span class="lbl">أرقام اللوبي</span>
-  <div class="grid3">${[['occ', 'الإشغال %'], ['rooms', 'الغرف'], ['inh', 'النزلاء'], ['arr', 'الوصول'], ['dep', 'المغادرة']].map(([k, l]) => `<div class="field"><label for="lb-${k}" style="font-size:12px">${l}</label><input id="lb-${k}" inputmode="decimal" value="${esc(lb[k] ?? '')}"></div>`).join('')}</div>
-  <button class="btn2" data-act="crlobby">حفظ أرقام اللوبي</button>
-  <div class="grid2"><button class="btn2 btn-bad" data-act="new-inc">+ ملاحظة</button><button class="btn2" data-act="new-ho">+ بند تسليم</button></div>
-  <button class="btn2" data-act="end-shift">إنهاء الشفت</button></div>`;
+  return `<div class="wrap"><div class="hero">${shiftHead(sh)}<b style="font-size:22px">Control Room</b></div>
+  ${H.length ? `<button class="item" data-act="ho-list"><span class="tx"><b>Open handover items</b><span class="mute">Tap to view</span></span><span class="pill bad">${H.length}</span></button>` : ''}
+  <span class="lbl">Shift status</span>
+  <div class="chips"><button class="chip ${(cr.code || 'none') === 'none' ? 'on' : ''}" data-act="crcode" data-v="none">None</button><button class="chip y ${cr.code === 'yellow' ? 'on' : ''}" data-act="crcode" data-v="yellow">Code Yellow</button><button class="chip r ${cr.code === 'red' ? 'on' : ''}" data-act="crcode" data-v="red">Code Red</button></div>
+  <span class="lbl">CCTV & alarms log</span>
+  <div class="card" style="gap:8px">${(cr.log || []).length ? cr.log.map(l => `<div class="row" style="flex-wrap:nowrap;align-items:flex-start"><span class="mute" style="flex:none;width:64px">${tm(l.at)}</span><span style="flex:1">${esc(l.text)}</span></div>`).join('') : '<span class="mute">None</span>'}
+   <div class="field"><label for="crText">Add</label><textarea id="crText" placeholder="Example: Reviewed Spiaggia cameras regarding fridge no. 5"></textarea></div><button class="btn2" data-act="crlog">+ Add to log</button></div>
+  <span class="lbl">Lobby numbers</span>
+  <div class="grid3">${[['occ', 'Occupancy %'], ['rooms', 'Rooms'], ['inh', 'In-house'], ['arr', 'Arrivals'], ['dep', 'Departures']].map(([k, l]) => `<div class="field"><label for="lb-${k}" style="font-size:12px">${l}</label><input id="lb-${k}" inputmode="decimal" value="${esc(lb[k] ?? '')}"></div>`).join('')}</div>
+  <button class="btn2" data-act="crlobby">Save lobby numbers</button>
+  <div class="grid2"><button class="btn2 btn-bad" data-act="new-inc">+ Note</button><button class="btn2" data-act="new-ho">+ Handover item</button></div>
+  <button class="btn2" data-act="end-shift">End shift</button></div>`;
 }
 
 /* ---------- incidents & tasks ---------- */
 function incCard(i) {
-  return `<button class="item" data-act="inc" data-v="${esc(i.id)}">${i.photos?.[0] ? imgTag(i.photos[0], 'thumb') : '<span class="thumb"></span>'}<span class="tx"><b>${esc(i.desc || 'بدون وصف')}</b><span class="mute">${esc([i.location, i.villa ? 'فيلا ' + i.villa : ''].filter(Boolean).join(' · '))}</span><span class="mute">${esc(i.staff)} · ${tm(i.at)} · ${esc(i.dept || '')}</span></span>${pill(i.status)}</button>`;
+  return `<button class="item" data-act="inc" data-v="${esc(i.id)}">${i.photos?.[0] ? imgTag(i.photos[0], 'thumb') : '<span class="thumb"></span>'}<span class="tx"><b>${esc(i.desc || 'No description')}</b><span class="mute">${esc([i.location, i.villa ? 'Villa ' + i.villa : ''].filter(Boolean).join(' · '))}</span><span class="mute">${esc(i.staff)} · ${tm(i.at)} · ${esc(i.dept || '')}</span></span>${pill(i.status)}</button>`;
 }
 function vInc() {
   const F = { open: x => x.status !== 'Closed', closed: x => x.status === 'Closed', mine: x => x.staff === S.me, all: () => true };
   const L = S.incidents.filter(F[S.incF] || F.all).slice(0, 80);
-  return `<div class="wrap"><div class="row"><h1 style="font-size:20px">الملاحظات والمشاكل</h1><button class="btn" style="min-height:44px" data-act="new-inc">+ جديدة</button></div>
-  <div class="chips">${[['open', 'المفتوحة'], ['closed', 'المغلقة'], ['mine', 'حقي'], ['all', 'الكل']].map(([k, l]) => `<button class="chip ${S.incF === k ? 'on' : ''}" data-act="incf" data-v="${k}">${l}</button>`).join('')}</div>
-  <div class="list">${L.length ? L.map(incCard).join('') : '<div class="empty">ما فيه ملاحظات هنا</div>'}</div></div>`;
+  return `<div class="wrap"><div class="row"><h1 style="font-size:20px">Notes & issues</h1><button class="btn" style="min-height:44px" data-act="new-inc">+ New</button></div>
+  <div class="chips">${[['open', 'Open'], ['closed', 'Closed'], ['mine', 'Mine'], ['all', 'All']].map(([k, l]) => `<button class="chip ${S.incF === k ? 'on' : ''}" data-act="incf" data-v="${k}">${l}</button>`).join('')}</div>
+  <div class="list">${L.length ? L.map(incCard).join('') : '<div class="empty">No notes here</div>'}</div></div>`;
 }
-const taskCard = t => `<button class="item" data-act="task" data-v="${esc(t.id)}"><span class="tx"><b>${esc(t.type)}${t.urgent && t.status !== 'Completed' ? ' <span class="pill bad">عاجل</span>' : ''}</b>${t.assignedBy ? `<span class="mute">تكليف من ${esc(t.assignedBy)}${t.due ? ' · الموعد ' + esc(t.due.replace('T', ' ')) : ''}</span>` : ''}<span class="mute">${esc(t.location || '')}</span><span class="mute">${esc(t.staff)} · ${tm(t.startAt)} – ${t.endAt ? tm(t.endAt) : 'جارية'}</span></span>${pill(t.status)}</button>`;
+const taskCard = t => `<button class="item" data-act="task" data-v="${esc(t.id)}"><span class="tx"><b>${esc(t.type)}${t.urgent && t.status !== 'Completed' ? ' <span class="pill bad">Urgent</span>' : ''}</b>${t.assignedBy ? `<span class="mute">Assigned by ${esc(t.assignedBy)}${t.due ? ' · due ' + esc(t.due.replace('T', ' ')) : ''}</span>` : ''}<span class="mute">${esc(t.location || '')}</span><span class="mute">${esc(t.staff)} · ${tm(t.startAt)} – ${t.endAt ? tm(t.endAt) : 'In progress'}</span></span>${pill(t.status)}</button>`;
 function vTask() {
   const F = { mine: x => x.staff === S.me, open: x => x.status !== 'Completed', all: () => true };
   const L = S.tasks.filter(F[S.taskF] || F.all).slice(0, 80);
   const AS = myAssigned();
-  return `<div class="wrap"><div class="row"><h1 style="font-size:20px">المهام</h1><button class="btn" style="min-height:44px" data-act="new-task">+ مهمة</button></div>
-  ${AS.length ? `<h2 style="font-size:16px">مكلّف فيها من الإدارة</h2><div class="list">${AS.map(taskCard).join('')}</div><h2 style="font-size:16px">كل المهام</h2>` : ''}
-  <div class="chips">${[['mine', 'مهامي'], ['open', 'الجارية'], ['all', 'الكل']].map(([k, l]) => `<button class="chip ${S.taskF === k ? 'on' : ''}" data-act="taskf" data-v="${k}">${l}</button>`).join('')}</div>
-  <div class="list">${L.length ? L.map(taskCard).join('') : '<div class="empty">ما فيه مهام هنا</div>'}</div></div>`;
+  return `<div class="wrap"><div class="row"><h1 style="font-size:20px">Tasks</h1><button class="btn" style="min-height:44px" data-act="new-task">+ Task</button></div>
+  ${AS.length ? `<h2 style="font-size:16px">Assigned by management</h2><div class="list">${AS.map(taskCard).join('')}</div><h2 style="font-size:16px">All tasks</h2>` : ''}
+  <div class="chips">${[['mine', 'My tasks'], ['open', 'Ongoing'], ['all', 'All']].map(([k, l]) => `<button class="chip ${S.taskF === k ? 'on' : ''}" data-act="taskf" data-v="${k}">${l}</button>`).join('')}</div>
+  <div class="list">${L.length ? L.map(taskCard).join('') : '<div class="empty">No tasks here</div>'}</div></div>`;
 }
 
 /* ---------- supervisor ---------- */
@@ -617,11 +617,11 @@ function pointStats(G, kind) {
 }
 function supFilters() {
   const T = S.cfg?.shiftTypes || {};
-  return `<div class="filters"><label>التاريخ<input type="date" id="supDate" value="${esc(S.supDate)}"></label><label>الشفت<select id="supType">${TYPES.map(k => `<option value="${k}" ${S.supType === k ? 'selected' : ''}>${esc(T[k]?.name || k)}</option>`).join('')}</select></label></div>`;
+  return `<div class="filters"><label>Date<input type="date" id="supDate" value="${esc(S.supDate)}"></label><label>Shift<select id="supType">${TYPES.map(k => `<option value="${k}" ${S.supType === k ? 'selected' : ''}>${esc(T[k]?.name || k)}</option>`).join('')}</select></label></div>`;
 }
 function vSup() {
   if (!S.cfg) return cfgMissing();
-  const tabs = S.isMgr ? [['mgmt', 'الملخص'], ['issues', 'المشاكل'], ['assign', 'تكليف المهام'], ['board', 'لوحة الشفت'], ['report', 'التقرير'], ['arch', 'الأرشيف'], ['staff', 'الموظفين'], ['settings', 'الإعدادات']] : [['board', 'لوحة الشفت'], ['report', 'التقرير'], ['arch', 'الأرشيف']];
+  const tabs = S.isMgr ? [['mgmt', 'Overview'], ['issues', 'Issues'], ['assign', 'Assign tasks'], ['board', 'Shift board'], ['report', 'Report'], ['arch', 'Archive'], ['staff', 'Staff'], ['settings', 'Settings']] : [['board', 'Shift board'], ['report', 'Report'], ['arch', 'Archive']];
   if (!tabs.some(t => t[0] === S.sup)) S.sup = tabs[0][0];
   const head = `<div class="subtabs">${tabs.map(([k, l]) => `<button class="chip ${S.sup === k ? 'on' : ''}" data-act="sup" data-v="${k}">${l}</button>`).join('')}</div>`;
   const V = { assign: vAssign, mgmt: vMgmt, issues: vIssues, board: vBoard, report: vReport, arch: vArch, perf: vPerf, staff: vStaff, settings: vSettingsHint };
@@ -630,14 +630,14 @@ function vSup() {
 
 /* ---------- management ---------- */
 const cutoffDay = () => { const d = new Date(); d.setDate(d.getDate() - (S.range === 'month' ? 30 : 7)); return dayStr(d) };
-function rangeChips() { return `<div class="chips">${[['week', 'آخر 7 أيام'], ['month', 'آخر 30 يوم']].map(([k, l]) => `<button class="chip ${(S.range || 'week') === k ? 'on' : ''}" data-act="range" data-v="${k}">${l}</button>`).join('')}</div>` }
+function rangeChips() { return `<div class="chips">${[['week', 'Last 7 days'], ['month', 'Last 30 days']].map(([k, l]) => `<button class="chip ${(S.range || 'week') === k ? 'on' : ''}" data-act="range" data-v="${k}">${l}</button>`).join('')}</div>` }
 function liveAlerts() {
   const out = [];
   for (const s of S.shifts.filter(x => !x.endAt)) {
-    if (s.role === 'cr') { if (s.cr?.code === 'red') out.push({ t: 'Code Red · غرفة التحكم · ' + s.staff, c: 'bad' }); else if (s.cr?.code === 'yellow') out.push({ t: 'Code Yellow · غرفة التحكم · ' + s.staff, c: 'warn' }); continue }
-    const r = curRound(s); if (r && rStat(s, r) === 'overdue') out.push({ t: 'الجولة ' + r.n + ' متأخرة · ' + s.staff, c: 'warn', v: '+' + Math.round((Date.now() - r.startAt - s.minutes * 60000) / 60000) + ' د' });
+    if (s.role === 'cr') { if (s.cr?.code === 'red') out.push({ t: 'Code Red · Control Room · ' + s.staff, c: 'bad' }); else if (s.cr?.code === 'yellow') out.push({ t: 'Code Yellow · Control Room · ' + s.staff, c: 'warn' }); continue }
+    const r = curRound(s); if (r && rStat(s, r) === 'overdue') out.push({ t: 'Round ' + r.n + ' overdue · ' + s.staff, c: 'warn', v: '+' + Math.round((Date.now() - r.startAt - s.minutes * 60000) / 60000) + ' min' });
     const last = {}; for (const p of pts(s)) { if (p.kind !== 'pantry') continue; for (const rr of s.rounds || []) { const c = s.checks?.[key(rr.n, p.id)]; if (c && (!last[p.id] || c.at > last[p.id].c.at)) last[p.id] = { p, c } } }
-    for (const k in last) if (!last[k].c.ok) out.push({ t: last[k].p.name + ' مفتوح · ' + s.staff, c: 'bad', v: tm(last[k].c.at) });
+    for (const k in last) if (!last[k].c.ok) out.push({ t: last[k].p.name + ' open · ' + s.staff, c: 'bad', v: tm(last[k].c.at) });
   }
   return out;
 }
@@ -651,47 +651,47 @@ function vMgmt() {
   const A2 = liveAlerts(); const st = rangeStats(); const T = S.cfg.shiftTypes || {};
   const openInc = S.incidents.filter(i => i.status !== 'Closed').length; const openHo = openHandovers().length;
   const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
-  return `<div class="row"><h1 style="font-size:22px">ملخص القسم</h1>${rangeChips()}</div>
-  <div class="hero" style="gap:8px"><span class="sub">تنبيهات الحين</span>${A2.length ? A2.map(a => `<div class="row" style="flex-wrap:nowrap"><span>${esc(a.t)}</span>${a.v ? `<span class="pill ${a.c}">${esc(a.v)}</span>` : `<span class="pill ${a.c}">!</span>`}</div>`).join('') : '<span>لا يوجد تنبيهات</span>'}</div>
-  <div class="kpis"><div class="kpi"><span>جولات في وقتها</span><b>${pct(st.onTime, st.ended)}</b></div><div class="kpi"><span>تغطية النقاط</span><b>${pct(st.chk, st.exp)}</b></div><div class="kpi"><span>مشاكل مفتوحة</span><b style="color:${openInc ? 'var(--bad)' : 'inherit'}">${openInc}</b></div><div class="kpi"><span>بنود تسليم مفتوحة</span><b>${openHo}</b></div></div>
-  <section class="card"><h2 style="font-size:16px">الجولات في وقتها حسب الشفت</h2>${TYPES.map(k => { const b = st.byType[k]; const v = b && b.e ? Math.round(b.o / b.e * 100) : null; return `<div style="display:flex;align-items:center;gap:10px"><span style="width:110px;font-size:13px;flex:none">${esc(T[k]?.name || k)}</span><div style="flex:1;height:10px;background:#EFE8DB"><div style="height:10px;width:${v || 0}%;background:${v != null && v < 80 ? '#B7791F' : '#B8934F'}"></div></div><span style="width:44px;font-size:13px;font-weight:600;flex:none;text-align:left">${v == null ? '—' : v + '%'}</span></div>` }).join('')}<span class="mute">${st.ended} جولة منتهية في الفترة</span></section>
-  <button class="btn" data-act="sup" data-v="issues">متابعة المشاكل</button>`;
+  return `<div class="row"><h1 style="font-size:22px">Department overview</h1>${rangeChips()}</div>
+  <div class="hero" style="gap:8px"><span class="sub">Live alerts</span>${A2.length ? A2.map(a => `<div class="row" style="flex-wrap:nowrap"><span>${esc(a.t)}</span>${a.v ? `<span class="pill ${a.c}">${esc(a.v)}</span>` : `<span class="pill ${a.c}">!</span>`}</div>`).join('') : '<span>No alerts</span>'}</div>
+  <div class="kpis"><div class="kpi"><span>Rounds on time</span><b>${pct(st.onTime, st.ended)}</b></div><div class="kpi"><span>Point coverage</span><b>${pct(st.chk, st.exp)}</b></div><div class="kpi"><span>Open issues</span><b style="color:${openInc ? 'var(--bad)' : 'inherit'}">${openInc}</b></div><div class="kpi"><span>Open handover items</span><b>${openHo}</b></div></div>
+  <section class="card"><h2 style="font-size:16px">Rounds on time by shift</h2>${TYPES.map(k => { const b = st.byType[k]; const v = b && b.e ? Math.round(b.o / b.e * 100) : null; return `<div style="display:flex;align-items:center;gap:10px"><span style="width:110px;font-size:13px;flex:none">${esc(T[k]?.name || k)}</span><div style="flex:1;height:10px;background:#EFE8DB"><div style="height:10px;width:${v || 0}%;background:${v != null && v < 80 ? '#B7791F' : '#B8934F'}"></div></div><span style="width:44px;font-size:13px;font-weight:600;flex:none;text-align:left">${v == null ? '—' : v + '%'}</span></div>` }).join('')}<span class="mute">${st.ended} rounds finished in period</span></section>
+  <button class="btn" data-act="sup" data-v="issues">Issues follow-up</button>`;
 }
 function vIssues() {
   const open = S.incidents.filter(i => i.status !== 'Closed');
   const depts = [...new Set(open.map(i => i.dept || 'Other'))];
   const f = S.issDept || 'all'; const L = open.filter(i => f === 'all' || (i.dept || 'Other') === f);
   const days = i => Math.floor((Date.now() - i.at) / 86400000);
-  return `<h1 style="font-size:22px">متابعة المشاكل المفتوحة</h1>
-  <div class="chips"><button class="chip ${f === 'all' ? 'on' : ''}" data-act="issd" data-v="all">الكل ${open.length}</button>${depts.map(d => `<button class="chip ${f === d ? 'on' : ''}" data-act="issd" data-v="${esc(d)}">${esc(d)} ${open.filter(i => (i.dept || 'Other') === d).length}</button>`).join('')}</div>
-  <div class="list">${L.length ? L.map(i => { const d = days(i); return `<div class="card" style="gap:8px"><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><b style="font-size:15px">${esc(i.desc)}</b><span class="pill ${d >= 3 ? 'bad' : d >= 1 ? 'warn' : 'ok'}">${d ? 'مفتوحة ' + d + ' يوم' : 'اليوم'}</span></div><span class="mute" style="font-size:12px">${esc(i.staff)} · ${esc(i.location || '')} · مبلَّغ ${esc(i.dept || '—')} · ${pill(i.status)}</span>${(i.notes || []).map(n => `<span class="mute" style="font-size:12px">• ${esc(n.by)}: ${esc(n.text)}</span>`).join('')}<div class="grid3"><button class="btn2" data-act="inc" data-v="${esc(i.id)}">التفاصيل</button><button class="btn2" data-act="inc-note" data-v="${esc(i.id)}">إضافة ملاحظة</button><button class="btn" style="min-height:46px" data-act="inc-close" data-v="${esc(i.id)}">إغلاق</button></div></div>` }).join('') : '<div class="empty">ما فيه مشاكل مفتوحة</div>'}</div>`;
+  return `<h1 style="font-size:22px">Open issues follow-up</h1>
+  <div class="chips"><button class="chip ${f === 'all' ? 'on' : ''}" data-act="issd" data-v="all">All${open.length}</button>${depts.map(d => `<button class="chip ${f === d ? 'on' : ''}" data-act="issd" data-v="${esc(d)}">${esc(d)} ${open.filter(i => (i.dept || 'Other') === d).length}</button>`).join('')}</div>
+  <div class="list">${L.length ? L.map(i => { const d = days(i); return `<div class="card" style="gap:8px"><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><b style="font-size:15px">${esc(i.desc)}</b><span class="pill ${d >= 3 ? 'bad' : d >= 1 ? 'warn' : 'ok'}">${d ? 'Open ' + d + ' days' : 'Today'}</span></div><span class="mute" style="font-size:12px">${esc(i.staff)} · ${esc(i.location || '')} · reported to ${esc(i.dept || '—')} · ${pill(i.status)}</span>${(i.notes || []).map(n => `<span class="mute" style="font-size:12px">• ${esc(n.by)}: ${esc(n.text)}</span>`).join('')}<div class="grid3"><button class="btn2" data-act="inc" data-v="${esc(i.id)}">Details</button><button class="btn2" data-act="inc-note" data-v="${esc(i.id)}">Add note</button><button class="btn" style="min-height:46px" data-act="inc-close" data-v="${esc(i.id)}">Close</button></div></div>` }).join('') : '<div class="empty">No open issues</div>'}</div>`;
 }
 const myAssigned = () => S.tasks.filter(t => t.assignedBy && t.status !== 'Completed' && (t.assignedTo === S.me || t.assignedTo === 'ALL'));
 function vAssign() {
   const L = S.tasks.filter(t => t.assignedBy);
   const open = L.filter(t => t.status !== 'Completed'), done = L.filter(t => t.status === 'Completed').slice(0, 30);
-  const card = t => `<button class="item" data-act="task" data-v="${esc(t.id)}"><span class="tx"><b>${esc(t.type)}${t.urgent ? ' <span class="pill bad">عاجل</span>' : ''}</b><span class="mute">إلى: ${esc(t.assignedTo === 'ALL' ? 'كل الموظفين' : t.assignedTo)} · ${esc(t.location || '')}</span><span class="mute">${esc(t.assignedBy)} · ${tm(t.startAt)}${t.due ? ' · الموعد ' + esc(t.due.replace('T', ' ')) : ''}${t.doneBy ? ' · نفّذها ' + esc(t.doneBy) : ''}</span></span>${pill(t.status)}</button>`;
-  return `<div class="row"><h1 style="font-size:22px">تكليف المهام</h1><button class="btn gold" style="min-height:44px" data-act="assign-new">+ تكليف مهمة</button></div>
-  <h2 style="font-size:16px">قيد التنفيذ (${open.length})</h2><div class="list">${open.length ? open.map(card).join('') : '<div class="empty">لا يوجد</div>'}</div>
-  <h2 style="font-size:16px">المنتهية</h2><div class="list">${done.length ? done.map(card).join('') : '<div class="empty">لا يوجد</div>'}</div>`;
+  const card = t => `<button class="item" data-act="task" data-v="${esc(t.id)}"><span class="tx"><b>${esc(t.type)}${t.urgent ? ' <span class="pill bad">Urgent</span>' : ''}</b><span class="mute">To: ${esc(t.assignedTo === 'ALL' ? 'All staff' : t.assignedTo)} · ${esc(t.location || '')}</span><span class="mute">${esc(t.assignedBy)} · ${tm(t.startAt)}${t.due ? ' · due ' + esc(t.due.replace('T', ' ')) : ''}${t.doneBy ? ' · done by ' + esc(t.doneBy) : ''}</span></span>${pill(t.status)}</button>`;
+  return `<div class="row"><h1 style="font-size:22px">Assign tasks</h1><button class="btn gold" style="min-height:44px" data-act="assign-new">+ Assign task</button></div>
+  <h2 style="font-size:16px">In progress (${open.length})</h2><div class="list">${open.length ? open.map(card).join('') : '<div class="empty">None</div>'}</div>
+  <h2 style="font-size:16px">Finished</h2><div class="list">${done.length ? done.map(card).join('') : '<div class="empty">None</div>'}</div>`;
 }
 function assignForm() {
   S.form = { kind: 'assign', photos: [] };
-  openSheet(`${head2('تكليف مهمة')}
-  <div class="field"><label for="asTo">إلى</label><select id="asTo"><option value="ALL">كل الموظفين (أول واحد يستلمها)</option>${S.employees.map(e => `<option>${esc(e.name)}</option>`).join('')}</select></div>
-  <div class="field"><label for="asType">نوع المهمة</label><select id="asType">${(S.cfg.taskTypes || []).map(t => `<option>${esc(t)}</option>`).join('')}</select></div>
-  <div class="field"><label for="asLoc">الموقع</label><input id="asLoc"></div>
-  <div class="field"><label for="asNote">التفاصيل</label><textarea id="asNote"></textarea></div>
-  <div class="field"><label for="asDue">الموعد (اختياري)</label><input id="asDue" type="datetime-local"></div>
-  <label class="check"><input type="checkbox" id="asUrg"> عاجلة</label>
-  ${photoField('form', [], 'صور (اختياري)')}
-  <button class="btn" data-act="assign-save">إرسال التكليف</button>`);
+  openSheet(`${head2('Assign task')}
+  <div class="field"><label for="asTo">To</label><select id="asTo"><option value="ALL">All staff (first to take it)</option>${S.employees.map(e => `<option>${esc(e.name)}</option>`).join('')}</select></div>
+  <div class="field"><label for="asType">Task type</label><select id="asType">${(S.cfg.taskTypes || []).map(t => `<option>${esc(t)}</option>`).join('')}</select></div>
+  <div class="field"><label for="asLoc">Location</label><input id="asLoc"></div>
+  <div class="field"><label for="asNote">Details</label><textarea id="asNote"></textarea></div>
+  <div class="field"><label for="asDue">Due (optional)</label><input id="asDue" type="datetime-local"></div>
+  <label class="check"><input type="checkbox" id="asUrg"> Urgent</label>
+  ${photoField('form', [], 'Photos (optional)')}
+  <button class="btn" data-act="assign-save">Send assignment</button>`);
 }
 async function saveAssign() {
-  const f = S.form; if (f.uploading) { toast('انتظر رفع الصور'); return }
+  const f = S.form; if (f.uploading) { toast('Wait for photos to upload'); return }
   const d = { assignedTo: $('#asTo').value, assignedBy: S.me, type: $('#asType').value, location: $('#asLoc').value.trim(), notes: $('#asNote').value.trim(), due: $('#asDue').value || '', urgent: $('#asUrg').checked, photos: f.photos, startAt: Date.now(), endAt: null, status: 'Pending', date: dayStr(new Date()), shiftId: null };
-  d.staff = d.assignedTo === 'ALL' ? 'كل الموظفين' : d.assignedTo;
-  closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'تم إرسال التكليف') } catch (e) { }
+  d.staff = d.assignedTo === 'ALL' ? 'All staff' : d.assignedTo;
+  closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'Assignment sent') } catch (e) { }
 }
 function vPerf() {
   const cut = cutoffDay(); const m = new Map();
@@ -700,37 +700,37 @@ function vPerf() {
   for (const i of S.incidents.filter(x => (x.date || '') >= cut)) g(i.staff).inc++;
   for (const t of S.tasks.filter(x => (x.date || '') >= cut)) g(t.staff).tsk++;
   const L = [...m.values()].sort((a, b) => (b.e ? b.o / b.e : -1) - (a.e ? a.o / a.e : -1));
-  return `<div class="row"><h1 style="font-size:22px">أداء الموظفين</h1>${rangeChips()}</div>
-  <div class="list">${L.length ? L.map(o => { const v = o.e ? Math.round(o.o / o.e * 100) : null; return `<div class="card" style="gap:6px"><div class="row"><b>${esc(o.n)}</b><b>${v == null ? '—' : v + '%'}</b></div><div style="height:6px;background:#EFE8DB"><div style="height:6px;width:${v || 0}%;background:${v != null && v < 80 ? '#B7791F' : '#B8934F'}"></div></div><span class="mute" style="font-size:12px">${o.e} جولة · ${o.inc} ملاحظة · ${o.tsk} مهمة</span></div>` }).join('') : '<div class="empty">ما فيه بيانات في الفترة</div>'}</div>`;
+  return `<div class="row"><h1 style="font-size:22px">Staff performance</h1>${rangeChips()}</div>
+  <div class="list">${L.length ? L.map(o => { const v = o.e ? Math.round(o.o / o.e * 100) : null; return `<div class="card" style="gap:6px"><div class="row"><b>${esc(o.n)}</b><b>${v == null ? '—' : v + '%'}</b></div><div style="height:6px;background:#EFE8DB"><div style="height:6px;width:${v || 0}%;background:${v != null && v < 80 ? '#B7791F' : '#B8934F'}"></div></div><span class="mute" style="font-size:12px">${o.e} rounds · ${o.inc} notes · ${o.tsk} tasks</span></div>` }).join('') : '<div class="empty">No data in this period</div>'}</div>`;
 }
 function vArch() {
   const T = S.cfg.shiftTypes || {}; const m = new Map();
   for (const s of S.shifts) { const k = s.date + '|' + s.type; if (!m.has(k)) m.set(k, { date: s.date, type: s.type, names: new Set() }); m.get(k).names.add(s.staff) }
   const L = [...m.values()].sort((a, b) => b.date.localeCompare(a.date) || TYPES.indexOf(b.type) - TYPES.indexOf(a.type));
-  return `<h1 style="font-size:22px">أرشيف التقارير</h1>
-  <div class="list">${L.length ? L.map(g => `<div class="item"><span class="tx"><b>${esc(T[g.type]?.name || g.type)}</b><span class="mute">${esc(fDay(g.date))} · ${esc([...g.names].join('، '))}</span></span><button class="btn2" data-act="arch-view" data-d="${esc(g.date)}" data-t="${esc(g.type)}">عرض</button><button class="btn2" style="border-color:var(--gold);color:var(--goldInk)" data-act="arch-pdf" data-d="${esc(g.date)}" data-t="${esc(g.type)}">PDF</button>${S.shifts.some(x => x.date === g.date && x.type === g.type && x.closingList) ? `<button class="btn2" data-act="cl-print-a" data-d="${esc(g.date)}" data-t="${esc(g.type)}">تشييك</button>` : ''}</div>`).join('') : '<div class="empty">ما فيه تقارير بعد</div>'}</div>`;
+  return `<h1 style="font-size:22px">Reports archive</h1>
+  <div class="list">${L.length ? L.map(g => `<div class="item"><span class="tx"><b>${esc(T[g.type]?.name || g.type)}</b><span class="mute">${esc(fDay(g.date))} · ${esc([...g.names].join(', '))}</span></span><button class="btn2" data-act="arch-view" data-d="${esc(g.date)}" data-t="${esc(g.type)}">View</button><button class="btn2" style="border-color:var(--gold);color:var(--goldInk)" data-act="arch-pdf" data-d="${esc(g.date)}" data-t="${esc(g.type)}">PDF</button>${S.shifts.some(x => x.date === g.date && x.type === g.type && x.closingList) ? `<button class="btn2" data-act="cl-print-a" data-d="${esc(g.date)}" data-t="${esc(g.type)}">Check</button>` : ''}</div>`).join('') : '<div class="empty">No reports yet</div>'}</div>`;
 }
 function vBoard() {
   const { G, inc, tsk, hov } = group(); const T = S.cfg.shiftTypes || {};
   let req = 0, fin = 0, chk = 0, exp = 0, bad = 0;
   for (const s of G) { if (s.role === 'cr') continue; req += s.roundsRequired; const Pn = pts(s).length; for (const r of s.rounds || []) { const st = rStat(s, r); if (st === 'completed' || st === 'late') fin++; if (st === 'late' || st === 'incomplete' || st === 'overdue') bad++; exp += Pn; chk += doneIn(s, r.n) } }
   const M = missed(G), PA = pointStats(G, 'pantry'), CR = G.filter(hasCR);
-  return `<div class="row"><div style="display:flex;flex-direction:column"><h1 style="font-size:clamp(22px,3vw,28px)">${esc(T[S.supType]?.name || '')} · ${esc(fDay(S.supDate))}</h1><span class="mute" dir="ltr" style="text-align:right">${esc(T[S.supType]?.hours || '')}</span></div><div class="row">${G.some(s => s.closingList) ? `<button class="btn2" style="border-color:var(--gold);color:var(--goldInk)" data-act="cl-print-g">طباعة تشييك الإغلاق</button>` : ''}<button class="btn" data-act="sup" data-v="report">${IC.dl} التقرير</button></div></div>
+  return `<div class="row"><div style="display:flex;flex-direction:column"><h1 style="font-size:clamp(22px,3vw,28px)">${esc(T[S.supType]?.name || '')} · ${esc(fDay(S.supDate))}</h1><span class="mute" dir="ltr" style="text-align:start">${esc(T[S.supType]?.hours || '')}</span></div><div class="row">${G.some(s => s.closingList) ? `<button class="btn2" style="border-color:var(--gold);color:var(--goldInk)" data-act="cl-print-g">Print closing checklist</button>` : ''}<button class="btn" data-act="sup" data-v="report">${IC.dl} Report</button></div></div>
   ${supFilters()}
-  <div class="kpis"><div class="kpi"><span>موظفين بالشفت</span><b>${G.length}</b></div><div class="kpi"><span>جولات منتهية / مطلوبة</span><b>${fin} / ${req}</b></div><div class="kpi"><span>تغطية النقاط</span><b>${exp ? Math.round(chk / exp * 100) : 0}%</b></div><div class="kpi"><span>جولات متأخرة أو ناقصة</span><b style="color:${bad ? 'var(--warnInk)' : 'inherit'}">${bad}</b></div><div class="kpi"><span>مشاكل مفتوحة</span><b style="color:${inc.some(i => i.status !== 'Closed') ? 'var(--bad)' : 'inherit'}">${inc.filter(i => i.status !== 'Closed').length}</b></div></div>
-  <section class="card" style="padding:8px 0"><h2 style="font-size:17px;padding:8px 16px">الموظفين والجولات</h2>
-  ${G.length ? `<table class="stack"><thead><tr><th>الموظف</th><th>الشفت</th><th>الجولات</th><th>الجولة الحالية</th><th>الوقت</th><th>الحالة</th></tr></thead><tbody>${G.map(s => { const r = curRound(s); const Pn = pts(s).length; return `<tr><td data-l="الموظف"><b>${esc(s.staff)}</b></td><td class="n" data-l="الشفت">${tm(s.startAt)} – ${s.endAt ? tm(s.endAt) : 'جاري'}</td><td class="n" data-l="الجولات">${s.role === 'cr' ? '—' : (s.rounds || []).filter(x => x.status !== 'active').length + ' / ' + s.roundsRequired}</td><td class="n" data-l="الجولة الحالية">${r ? `ج${r.n}: ${doneIn(s, r.n)} / ${Pn}` : '—'}</td><td class="n" data-l="الوقت">${r ? dur(Date.now() - r.startAt) : '—'}</td><td data-l="الحالة">${pill(staffStatus(s))}</td></tr>` }).join('')}</tbody></table>` : '<div class="empty">ما أحد بدأ هذا الشفت</div>'}</section>
+  <div class="kpis"><div class="kpi"><span>Staff on shift</span><b>${G.length}</b></div><div class="kpi"><span>Rounds finished / required</span><b>${fin} / ${req}</b></div><div class="kpi"><span>Point coverage</span><b>${exp ? Math.round(chk / exp * 100) : 0}%</b></div><div class="kpi"><span>Late or incomplete rounds</span><b style="color:${bad ? 'var(--warnInk)' : 'inherit'}">${bad}</b></div><div class="kpi"><span>Open issues</span><b style="color:${inc.some(i => i.status !== 'Closed') ? 'var(--bad)' : 'inherit'}">${inc.filter(i => i.status !== 'Closed').length}</b></div></div>
+  <section class="card" style="padding:8px 0"><h2 style="font-size:17px;padding:8px 16px">Staff & rounds</h2>
+  ${G.length ? `<table class="stack"><thead><tr><th>Staff</th><th>Shift</th><th>Rounds</th><th>Current round</th><th>Time</th><th>Status</th></tr></thead><tbody>${G.map(s => { const r = curRound(s); const Pn = pts(s).length; return `<tr><td data-l="Staff"><b>${esc(s.staff)}</b></td><td class="n" data-l="Shift">${tm(s.startAt)} – ${s.endAt ? tm(s.endAt) : 'In progress'}</td><td class="n" data-l="Rounds">${s.role === 'cr' ? '—' : (s.rounds || []).filter(x => x.status !== 'active').length + ' / ' + s.roundsRequired}</td><td class="n" data-l="Current round">${r ? `R${r.n}: ${doneIn(s, r.n)} / ${Pn}` : '—'}</td><td class="n" data-l="Time">${r ? dur(Date.now() - r.startAt) : '—'}</td><td data-l="Status">${pill(staffStatus(s))}</td></tr>` }).join('')}</tbody></table>` : '<div class="empty">Nobody started this shift</div>'}</section>
   <div class="two">
-   <section class="card"><h2 style="font-size:17px">نقاط لم يتم المرور عليها</h2>${M.length ? M.slice(0, 40).map(m => `<div class="note row"><b>${esc(m.p.name)}</b><span>${esc(m.s)} · ج${m.n}</span></div>`).join('') : '<span class="mute">لا يوجد</span>'}</section>
-   <section class="card"><h2 style="font-size:17px">حالة أبواب البانتري</h2>${PA.length ? PA.map(o => `<div class="row"><span>${esc(o.name)}</span>${o.last ? (o.last.ok ? `<span class="pill ok">مقفل · ${tm(o.last.at)}</span>` : `<span class="pill bad">مفتوح/مشكلة · ${tm(o.last.at)}</span>`) : '<span class="pill mute">لم يُفحص</span>'}</div>`).join('') : '<span class="mute">لا يوجد</span>'}</section>
+   <section class="card"><h2 style="font-size:17px">Points not checked</h2>${M.length ? M.slice(0, 40).map(m => `<div class="note row"><b>${esc(m.p.name)}</b><span>${esc(m.s)} · R${m.n}</span></div>`).join('') : '<span class="mute">None</span>'}</section>
+   <section class="card"><h2 style="font-size:17px">Pantry doors status</h2>${PA.length ? PA.map(o => `<div class="row"><span>${esc(o.name)}</span>${o.last ? (o.last.ok ? `<span class="pill ok">Locked · ${tm(o.last.at)}</span>` : `<span class="pill bad">Open/issue · ${tm(o.last.at)}</span>`) : '<span class="pill mute">Not checked</span>'}</div>`).join('') : '<span class="mute">None</span>'}</section>
   </div>
   <div class="two">
-   <section class="card"><h2 style="font-size:17px">غرفة التحكم</h2>${CR.length ? CR.map(s => { const c = s.cr || {}; const lb = c.lobby || {}; return `<div style="display:flex;flex-direction:column;gap:6px"><div class="row"><b>${esc(s.staff)}</b>${c.code === 'red' ? '<span class="pill bad">Code Red</span>' : c.code === 'yellow' ? '<span class="pill warn">Code Yellow</span>' : '<span class="pill ok">لا يوجد</span>'}</div>${(c.log || []).map(l => `<span class="mute">${tm(l.at)} · ${esc(l.text)}</span>`).join('')}<span class="mute">الإشغال ${esc(lb.occ ?? '—')}% · الغرف ${esc(lb.rooms ?? '—')} · النزلاء ${esc(lb.inh ?? '—')} · الوصول ${esc(lb.arr ?? '—')} · المغادرة ${esc(lb.dep ?? '—')}</span></div>` }).join('') : '<span class="mute">ما أحد سجل في غرفة التحكم</span>'}</section>
-   <section class="card"><h2 style="font-size:17px">بنود التسليم</h2>${hov.length ? hov.map(hoCard).join('') : '<span class="mute">لا يوجد</span>'}</section>
+   <section class="card"><h2 style="font-size:17px">Control Room</h2>${CR.length ? CR.map(s => { const c = s.cr || {}; const lb = c.lobby || {}; return `<div style="display:flex;flex-direction:column;gap:6px"><div class="row"><b>${esc(s.staff)}</b>${c.code === 'red' ? '<span class="pill bad">Code Red</span>' : c.code === 'yellow' ? '<span class="pill warn">Code Yellow</span>' : '<span class="pill ok">None</span>'}</div>${(c.log || []).map(l => `<span class="mute">${tm(l.at)} · ${esc(l.text)}</span>`).join('')}<span class="mute">Occupancy ${esc(lb.occ ?? '—')}% · Rooms ${esc(lb.rooms ?? '—')} · In-house ${esc(lb.inh ?? '—')} · Arrivals ${esc(lb.arr ?? '—')} · Departures ${esc(lb.dep ?? '—')}</span></div>` }).join('') : '<span class="mute">Nobody logged in the Control Room</span>'}</section>
+   <section class="card"><h2 style="font-size:17px">Handover items</h2>${hov.length ? hov.map(hoCard).join('') : '<span class="mute">None</span>'}</section>
   </div>
   <div class="two">
-   <section class="card"><h2 style="font-size:17px">الملاحظات والمشاكل</h2><div class="list">${inc.length ? inc.map(incCard).join('') : '<span class="mute">لا يوجد</span>'}</div></section>
-   <section class="card"><h2 style="font-size:17px">المهام</h2><div class="list">${tsk.length ? tsk.map(taskCard).join('') : '<span class="mute">لا يوجد</span>'}</div></section>
+   <section class="card"><h2 style="font-size:17px">Notes & issues</h2><div class="list">${inc.length ? inc.map(incCard).join('') : '<span class="mute">None</span>'}</div></section>
+   <section class="card"><h2 style="font-size:17px">Tasks</h2><div class="list">${tsk.length ? tsk.map(taskCard).join('') : '<span class="mute">None</span>'}</div></section>
   </div>`;
 }
 
@@ -806,11 +806,11 @@ const reportText = r => r.map(x => x.t).join('\n');
 function vReport() {
   const r = buildReport(); const txt = reportText(r);
   return `${supFilters()}<div class="report" id="repText">${esc(txt)}</div>
-  <div class="grid3"><button class="btn gold" data-act="copy">نسخ</button><a class="btn" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">واتساب</a><button class="btn2" data-act="pdf">${IC.dl} PDF</button></div>`;
+  <div class="grid3"><button class="btn gold" data-act="copy">Copy</button><a class="btn" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">WhatsApp</a><button class="btn2" data-act="pdf">${IC.dl} PDF</button></div>`;
 }
 function loadJs(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s) }) }
 async function makePdf(btn) {
-  btn.disabled = true; const old = btn.innerHTML; btn.textContent = 'جاري التجهيز…';
+  btn.disabled = true; const old = btn.innerHTML; btn.textContent = 'Preparing…';
   try {
     if (!window.jspdf) await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
     await Promise.all([document.fonts.load('400 24px "IBM Plex Sans Arabic"'), document.fonts.load('700 24px "IBM Plex Sans Arabic"'), document.fonts.load('700 40px "Cormorant Garamond"')]);
@@ -839,23 +839,23 @@ async function makePdf(btn) {
     const { jsPDF } = window.jspdf; const pdf = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
     pages.forEach((c, i) => { if (i) pdf.addPage(); pdf.addImage(c.toDataURL('image/jpeg', 0.85), 'JPEG', 0, 0, 595.28, 841.89) });
     pdf.save(`Loss-Prevention-${S.supType}-${S.supDate}.pdf`);
-  } catch (e) { console.error(e); toast('تعذر إنشاء الملف') }
+  } catch (e) { console.error(e); toast('Couldn’t create the file') }
   btn.disabled = false; btn.innerHTML = old;
 }
 
 /* ---------- staff & admins ---------- */
 function vStaff() {
   const owner = S.isSuper; const isOwnerRole = S.role === 'owner'; const isMe0 = S.user?.uid === OWNER_UID;
-  const empRow = e => { const ms = S.members.filter(m => m.empId === e.id); const act = ms.filter(m => m.active); const blk = S.blocked.some(b => b.id === e.id); return `<div class="item" style="flex-wrap:wrap"><span class="badge mute">${esc((e.name || '?').slice(0, 1))}</span><span class="tx"><b>${esc(e.name)}</b><span class="mute"><span dir="ltr">ID ${esc(e.id)}</span> · ${blk ? 'مطرود' : act.length ? 'دخل ' + tm(act[0].joinedAt) + ' ' + fD.format(new Date(act[0].joinedAt)) : 'ما سجل دخول بعد'}</span></span>${blk ? `<button class="btn2" data-act="unblock" data-v="${esc(e.id)}">إرجاع</button>` : act.length ? `<button class="btn2 btn-bad" data-act="kick" data-v="${esc(e.id)}">طرد</button>` : `<button class="btn2 btn-bad" data-act="emp-del" data-v="${esc(e.id)}">حذف</button>`}</div>` };
+  const empRow = e => { const ms = S.members.filter(m => m.empId === e.id); const act = ms.filter(m => m.active); const blk = S.blocked.some(b => b.id === e.id); return `<div class="item" style="flex-wrap:wrap"><span class="badge mute">${esc((e.name || '?').slice(0, 1))}</span><span class="tx"><b>${esc(e.name)}</b><span class="mute"><span dir="ltr">ID ${esc(e.id)}</span> · ${blk ? 'Removed' : act.length ? 'Signed in ' + tm(act[0].joinedAt) + ' ' + fD.format(new Date(act[0].joinedAt)) : 'Not signed in yet'}</span></span>${blk ? `<button class="btn2" data-act="unblock" data-v="${esc(e.id)}">Restore</button>` : act.length ? `<button class="btn2 btn-bad" data-act="kick" data-v="${esc(e.id)}">Remove</button>` : `<button class="btn2 btn-bad" data-act="emp-del" data-v="${esc(e.id)}">Delete</button>`}</div>` };
   const legacy = S.members.filter(m => m.active && !m.empId);
-  return `<div class="row"><h1 style="font-size:20px">الموظفين</h1><span class="mute">${S.employees.length} موظف</span></div>
-  <div class="card"><b>إضافة موظف</b><span class="mute">بعد الإضافة يدخل الموظف برقمه الوظيفي والرمز اللي يتغير.</span><div class="choice"><div class="field"><label for="empName">الاسم</label><input id="empName" dir="ltr" placeholder="Faisal"></div><div class="field"><label for="empId">الرقم الوظيفي (ID)</label><input id="empId" inputmode="numeric" dir="ltr"></div></div><button class="btn" data-act="emp-add">إضافة</button></div>
-  <div class="list">${S.employees.length ? S.employees.map(empRow).join('') : '<div class="empty">ما فيه موظفين، أضفهم من فوق</div>'}</div>
-  ${legacy.length ? `<h2 style="font-size:16px">دخلوا بالنظام القديم (بالاسم)</h2><div class="list">${legacy.map(m => `<div class="item"><span class="tx"><b>${esc(m.name)}</b><span class="mute">دخل ${tm(m.joinedAt)}</span></span><button class="btn2 btn-bad" data-act="kick-uid" data-v="${esc(m.id)}">طرد</button></div>`).join('')}</div>` : ''}
-  ${owner ? `<h2 style="font-size:17px">المسؤولين</h2>
-  <div class="list">${S.admins.filter(a => a.empId).map(a => `<div class="item" style="flex-wrap:wrap"><span class="tx"><b>${esc(a.name || '')}</b><span class="mute"><span dir="ltr">ID ${esc(a.empId)}</span> · ${a.role === 'management' ? 'الإدارة' : a.role === 'supervisor' ? 'مشرف' : 'مسؤول كامل'}${a.canAdmins ? ' · يقدر يضيف مسؤولين' : ''}</span></span>${a.id === S.user?.uid ? '<span class="pill mute">أنت</span>' : a.id === OWNER_UID ? '<span class="pill" style="background:#B8934F;color:#141414">المالك</span>' : `${isOwnerRole && a.role !== 'owner' ? `<button class="btn2" data-act="adm-perm" data-v="${esc(a.id)}">${a.canAdmins ? 'سحب صلاحية الإضافة' : 'إعطاء صلاحية الإضافة'}</button>` : ''}${(a.role !== 'owner' || isOwnerRole) ? `<button class="btn2 btn-bad" data-act="adm-del" data-v="${esc(a.id)}">حذف</button>` : ''}`}</div>`).join('') || '<div class="empty">لا يوجد</div>'}</div>` : ''}
-  ${owner ? `<div class="card"><b>إضافة مسؤول</b><span class="mute">يدخل من "دخول المسؤول" برقمه الوظيفي والرقم السري.</span><div class="field"><label for="admName">الاسم</label><input id="admName" placeholder="Mr. Mohammed"></div><div class="field"><label for="admId">الرقم الوظيفي (ID)</label><input id="admId" inputmode="numeric" dir="ltr"></div><div class="field"><label for="admRole">الصلاحية</label><select id="admRole"><option value="management">الإدارة (مثل مستر محمد ومستر تركي)</option><option value="supervisor">مشرف (لوحة الشفت والتقارير بس)</option>${isMe0 ? '<option value="owner">مسؤول كامل</option>' : ''}</select></div><div class="field"><label for="admPw">الرقم السري (6 خانات أو أكثر)</label><input id="admPw" type="password" dir="ltr" autocomplete="new-password"></div><button class="btn" data-act="adm-add">إضافة</button></div>` : ''}
-  <button class="btn2" data-act="logout">تسجيل خروج</button>`;
+  return `<div class="row"><h1 style="font-size:20px">Staff</h1><span class="mute">${S.employees.length} staff</span></div>
+  <div class="card"><b>Add employee</b><span class="mute">After adding, the employee signs in with their ID and the rotating code.</span><div class="choice"><div class="field"><label for="empName">Name</label><input id="empName" dir="ltr" placeholder="Faisal"></div><div class="field"><label for="empId">Employee ID</label><input id="empId" inputmode="numeric" dir="ltr"></div></div><button class="btn" data-act="emp-add">Add</button></div>
+  <div class="list">${S.employees.length ? S.employees.map(empRow).join('') : '<div class="empty">No staff yet, add them above</div>'}</div>
+  ${legacy.length ? `<h2 style="font-size:16px">Signed in with the old system (by name)</h2><div class="list">${legacy.map(m => `<div class="item"><span class="tx"><b>${esc(m.name)}</b><span class="mute">Signed in ${tm(m.joinedAt)}</span></span><button class="btn2 btn-bad" data-act="kick-uid" data-v="${esc(m.id)}">Remove</button></div>`).join('')}</div>` : ''}
+  ${owner ? `<h2 style="font-size:17px">Admins</h2>
+  <div class="list">${S.admins.filter(a => a.empId).map(a => `<div class="item" style="flex-wrap:wrap"><span class="tx"><b>${esc(a.name || '')}</b><span class="mute"><span dir="ltr">ID ${esc(a.empId)}</span> · ${a.role === 'management' ? 'Management' : a.role === 'supervisor' ? 'Supervisor' : 'Full admin'}${a.canAdmins ? ' · can add admins' : ''}</span></span>${a.id === S.user?.uid ? '<span class="pill mute">You</span>' : a.id === OWNER_UID ? '<span class="pill" style="background:#B8934F;color:#141414">Owner</span>' : `${isOwnerRole && a.role !== 'owner' ? `<button class="btn2" data-act="adm-perm" data-v="${esc(a.id)}">${a.canAdmins ? 'Remove add permission' : 'Give add permission'}</button>` : ''}${(a.role !== 'owner' || isOwnerRole) ? `<button class="btn2 btn-bad" data-act="adm-del" data-v="${esc(a.id)}">Delete</button>` : ''}`}</div>`).join('') || '<div class="empty">None</div>'}</div>` : ''}
+  ${owner ? `<div class="card"><b>Add admin</b><span class="mute">Signs in from "Admin sign in" with their employee ID and password.</span><div class="field"><label for="admName">Name</label><input id="admName" placeholder="Mr. Mohammed"></div><div class="field"><label for="admId">Employee ID</label><input id="admId" inputmode="numeric" dir="ltr"></div><div class="field"><label for="admRole">Role</label><select id="admRole"><option value="management">Management (like Mr. Mohammed and Mr. Turki)</option><option value="supervisor">Supervisor (shift board and reports only)</option>${isMe0 ? '<option value="owner">Full admin</option>' : ''}</select></div><div class="field"><label for="admPw">Password (6+ characters)</label><input id="admPw" type="password" dir="ltr" autocomplete="new-password"></div><button class="btn" data-act="adm-add">Add</button></div>` : ''}
+  <button class="btn2" data-act="logout">Sign out</button>`;
 }
 async function kick(empId) {
   const e = S.employees.find(x => x.id === empId); const name = e?.name || empId;
@@ -863,16 +863,16 @@ async function kick(empId) {
   const b = writeBatch(db);
   ms.forEach(m => b.update(doc(db, 'members', m.id), { active: false, kickedAt: Date.now(), kickedBy: S.me }));
   b.set(doc(db, 'blocked', empId), { name, at: Date.now(), by: S.me });
-  await W(() => b.commit(), 'تم طرد ' + name);
+  await W(() => b.commit(), 'Removed ' + name);
 }
 
 /* ---------- code screen ---------- */
 function vCode() {
-  return `<div class="wrap"><div class="row"><div style="display:flex;flex-direction:column"><span class="mute">للمسؤولين فقط</span><h1 style="font-size:22px">رمز دخول الموظفين</h1></div></div>
-  <div class="codebox"><span class="code" id="codeNow">${S.secret?.k ? '••• •••' : 'جاري التجهيز'}</span><div class="bar" style="width:100%"><i id="codeBar" style="width:100%"></i></div><span style="color:#CFC3AE;font-size:14px" id="codeLeft">يتغير كل 10 ثواني</span></div>
-  <span class="mute">اعرض الرمز للموظف وهو جنبك، وخل هذي الصفحة مفتوحة لين يدخل. الموظف يكتب رقمه الوظيفي والرمز. لازم يكون مضاف في قائمة الموظفين أول.</span>
-  <h2 style="font-size:16px">آخر عمليات الدخول</h2>
-  <div class="list">${S.loginLog.length ? S.loginLog.map(l => `<div class="item"><span class="tx"><b>${esc(l.name)}</b><span class="mute">${tm(l.at)} · ${esc(l.why)}</span></span>${l.status === 'approved' ? '<span class="pill ok">تم الدخول</span>' : '<span class="pill bad">مرفوض</span>'}</div>`).join('') : '<div class="empty">لا يوجد بعد</div>'}</div></div>`;
+  return `<div class="wrap"><div class="row"><div style="display:flex;flex-direction:column"><span class="mute">Admins only</span><h1 style="font-size:22px">Staff login code</h1></div></div>
+  <div class="codebox"><span class="code" id="codeNow">${S.secret?.k ? '••• •••' : 'Preparing'}</span><div class="bar" style="width:100%"><i id="codeBar" style="width:100%"></i></div><span style="color:#CFC3AE;font-size:14px" id="codeLeft">Changes every 10 seconds</span></div>
+  <span class="mute">Show the code to the employee next to you, and keep this page open until they sign in. The employee enters their ID and the code. They must be in the staff list first.</span>
+  <h2 style="font-size:16px">Recent sign-ins</h2>
+  <div class="list">${S.loginLog.length ? S.loginLog.map(l => `<div class="item"><span class="tx"><b>${esc(l.name)}</b><span class="mute">${tm(l.at)} · ${esc(l.why)}</span></span>${l.status === 'approved' ? '<span class="pill ok">Signed in</span>' : '<span class="pill bad">Rejected</span>'}</div>`).join('') : '<div class="empty">None yet</div>'}</div></div>`;
 }
 let lastStep = -1;
 async function tickCode() {
@@ -880,38 +880,38 @@ async function tickCode() {
   const now = Date.now(); const step = Math.floor(now / STEP); const ms = STEP - (now % STEP);
   if (step !== lastStep || el.textContent.includes('•')) { lastStep = step; const c = await codeAt(step); if (c) el.textContent = c.slice(0, 3) + ' ' + c.slice(3) }
   const bar = $('#codeBar'); if (bar) bar.style.width = (ms / STEP * 100) + '%';
-  const lf = $('#codeLeft'); if (lf) lf.textContent = 'يتغير بعد ' + Math.ceil(ms / 1000) + ' ثواني';
+  const lf = $('#codeLeft'); if (lf) lf.textContent = 'Changes in ' + Math.ceil(ms / 1000) + ' seconds';
 }
 
 /* ================= sheets ================= */
 function openSheet(h) { $('#sheetBody').innerHTML = h; $('#sheet').hidden = false; S.sheetOpen = true; hydrate($('#sheetBody')); const f = $('#sheetBody').querySelector('h2'); if (f) { f.tabIndex = -1; f.focus() } }
 function closeSheet() { $('#sheet').hidden = true; S.sheetOpen = false; S.ck = null; S.form = null; $('#sheetBody').innerHTML = ''; render() }
-const head2 = t => `<div class="row"><h2 style="font-size:20px">${t}</h2><button class="btn2" data-act="close">إغلاق</button></div>`;
-const photoField = (name, ids, label) => `<span class="lbl">${label}</span><div class="photos" id="ph-${name}">${(ids || []).map(id => imgTag(id)).join('')}<label class="addph">+ صورة<input type="file" accept="image/*" data-up="${name}"></label></div>`;
-function refreshPhotos(name, ids) { const el = $('#ph-' + name); if (!el) return; el.querySelectorAll('img').forEach(i => i.remove()); const add = el.querySelector('.addph'); for (const id of ids) { const im = document.createElement('img'); im.alt = 'صورة مرفقة'; im.dataset.ph = id; el.insertBefore(im, add) } hydrate(el) }
+const head2 = t => `<div class="row"><h2 style="font-size:20px">${t}</h2><button class="btn2" data-act="close">Close</button></div>`;
+const photoField = (name, ids, label) => `<span class="lbl">${label}</span><div class="photos" id="ph-${name}">${(ids || []).map(id => imgTag(id)).join('')}<label class="addph">+ Photo<input type="file" accept="image/*" data-up="${name}"></label></div>`;
+function refreshPhotos(name, ids) { const el = $('#ph-' + name); if (!el) return; el.querySelectorAll('img').forEach(i => i.remove()); const add = el.querySelector('.addph'); for (const id of ids) { const im = document.createElement('img'); im.alt = 'Attached photo'; im.dataset.ph = id; el.insertBefore(im, add) } hydrate(el) }
 
 function openCheck(pid, cl) {
   const sh = myShift(); const r = sh && curRound(sh); if (!sh || (!r && !cl)) return;
-  const p = cl ? clItems(sh).map(i => ({ id: i.id, name: i.name, zone: i.area, kind: 'closing' })).find(x => x.id === pid) : pts(sh).find(x => x.id === pid); if (!p) return;
+  const p = cl ? clItems(sh).map(i => ({ id: i.id, name: i.en || i.name, zone: String(i.area).split(' · ').pop(), kind: 'closing' })).find(x => x.id === pid) : pts(sh).find(x => x.id === pid); if (!p) return;
   const ex = cl ? sh.closing?.[pid] : sh.checks?.[key(r.n, pid)];
   S.ck = { pid, cl: !!cl, ok: ex ? ex.ok : true, photo: ex?.photo || null };
   const pan = p.kind === 'pantry';
-  openSheet(`<div class="row"><div style="display:flex;flex-direction:column"><span class="mute">${esc(p.zone)} · ${cl ? 'تشييك الإغلاق' : 'الجولة ' + r.n}</span><h2 style="font-size:20px">${esc(p.name)}</h2></div><button class="btn2" data-act="close">إغلاق</button></div>
-  <span class="lbl">${pan ? 'حالة باب البانتري' : 'الحالة'}</span>
-  <div class="choice"><button class="ok ${S.ck.ok ? 'on' : ''}" data-act="ck" data-v="1">${pan ? 'مقفل ومؤمّن' : 'سليم'}</button><button class="bad ${S.ck.ok ? '' : 'on'}" data-act="ck" data-v="0">${pan ? 'مفتوح / فيه مشكلة' : 'فيه ملاحظة'}</button></div>
-  <div class="field"><label for="ckNote">ملاحظة</label><textarea id="ckNote" placeholder="${pan ? 'مثال: الباب مفتوح وتم قفله' : 'اكتب الملاحظة إن وجدت'}">${esc(ex?.note || '')}</textarea></div>
-  ${photoField('ck', S.ck.photo ? [S.ck.photo] : [], 'صورة (إلزامية عند وجود مشكلة)')}
-  <div id="ckIncBox" ${S.ck.ok ? 'hidden' : ''}><label class="check"><input type="checkbox" id="ckInc"> سجّلها كمشكلة وبلّغ قسم</label><div class="field"><label for="ckDept">القسم</label><select id="ckDept">${(S.cfg.depts || []).map(d => `<option>${esc(d)}</option>`).join('')}</select></div></div>
-  <span class="mute">يُسجَّل الوقت واسمك تلقائياً</span>
-  <button class="btn" data-act="ck-save">تأكيد التشييك</button>`);
+  openSheet(`<div class="row"><div style="display:flex;flex-direction:column"><span class="mute">${esc(p.zone)} · ${cl ? 'Closing checklist' : 'Round ' + r.n}</span><h2 style="font-size:20px">${esc(p.name)}</h2></div><button class="btn2" data-act="close">Close</button></div>
+  <span class="lbl">${pan ? 'Pantry door status' : 'Status'}</span>
+  <div class="choice"><button class="ok ${S.ck.ok ? 'on' : ''}" data-act="ck" data-v="1">${pan ? 'Locked & secure' : 'OK'}</button><button class="bad ${S.ck.ok ? '' : 'on'}" data-act="ck" data-v="0">${pan ? 'Open / has issue' : 'Has issue'}</button></div>
+  <div class="field"><label for="ckNote">Issue</label><textarea id="ckNote" placeholder="${pan ? 'Example: Door was open and locked' : 'Write a note if any'}">${esc(ex?.note || '')}</textarea></div>
+  ${photoField('ck', S.ck.photo ? [S.ck.photo] : [], 'Photo (required if there’s an issue)')}
+  <div id="ckIncBox" ${S.ck.ok ? 'hidden' : ''}><label class="check"><input type="checkbox" id="ckInc"> Log it as an issue and notify a department</label><div class="field"><label for="ckDept">Department</label><select id="ckDept">${(S.cfg.depts || []).map(d => `<option>${esc(d)}</option>`).join('')}</select></div></div>
+  <span class="mute">Time and your name are saved automatically</span>
+  <button class="btn" data-act="ck-save">Confirm check</button>`);
 }
 async function saveCheck() {
   const sh = myShift(); const r = sh && curRound(sh); const c = S.ck; if (!sh || !c) return;
   if (c.cl) return saveClosing(sh, c);
   if (!r) return;
   const note = $('#ckNote').value.trim();
-  if (c.uploading) { toast('انتظر رفع الصورة'); return }
-  if (!c.ok && !c.photo) { toast('أرفق صورة للمشكلة'); return }
+  if (c.uploading) { toast('Wait for the photo to upload'); return }
+  if (!c.ok && !c.photo) { toast('Attach a photo of the issue'); return }
   const mkInc = !c.ok && $('#ckInc')?.checked; const dept = $('#ckDept')?.value || '';
   const p = pts(sh).find(x => x.id === c.pid);
   const rec = { at: Date.now(), ok: c.ok, note, photo: c.photo || null, by: S.me };
@@ -919,117 +919,117 @@ async function saveCheck() {
   S.sheetOpen = false; $('#sheet').hidden = true; S.ck = null;
   try {
     await W(() => updateDoc(ref, { ['checks.' + k]: rec }));
-    if (mkInc) await W(() => addDoc(collection(db, 'incidents'), { shiftId: sh.id, date: sh.date, type: sh.type, staff: S.me, at: rec.at, desc: note || ('ملاحظة في ' + p.name), location: p.zone + ' – ' + p.name, villa: '', dept, status: 'Open', actions: '', photos: c.photo ? [c.photo] : [], afterPhotos: [] }));
+    if (mkInc) await W(() => addDoc(collection(db, 'incidents'), { shiftId: sh.id, date: sh.date, type: sh.type, staff: S.me, at: rec.at, desc: note || ('Issue at ' + p.name), location: p.zone + ' – ' + p.name, villa: '', dept, status: 'Open', actions: '', photos: c.photo ? [c.photo] : [], afterPhotos: [] }));
     const checks = { ...(sh.checks || {}), [k]: rec };
     if (doneIn(sh, r.n, checks) === pts(sh).length) {
       const st = Date.now() <= r.startAt + sh.minutes * 60000 ? 'completed' : 'late';
-      await W(() => updateDoc(ref, { rounds: sh.rounds.map(x => x.n === r.n ? { ...x, endAt: Date.now(), status: st } : x) }), st === 'completed' ? 'الجولة ' + r.n + ' مكتملة' : 'الجولة ' + r.n + ' مكتملة بتأخير');
+      await W(() => updateDoc(ref, { rounds: sh.rounds.map(x => x.n === r.n ? { ...x, endAt: Date.now(), status: st } : x) }), st === 'completed' ? 'Round ' + r.n + ' completed' : 'Round ' + r.n + ' completed late');
     }
   } catch (e) { }
   render();
 }
 async function saveClosing(sh, c) {
   const note = $('#ckNote').value.trim();
-  if (c.uploading) { toast('انتظر رفع الصورة'); return }
-  if (!c.ok && !c.photo) { toast('أرفق صورة للمشكلة'); return }
+  if (c.uploading) { toast('Wait for the photo to upload'); return }
+  if (!c.ok && !c.photo) { toast('Attach a photo of the issue'); return }
   const mkInc = !c.ok && $('#ckInc')?.checked; const dept = $('#ckDept')?.value || '';
   const p = clItems(sh).find(x => x.id === c.pid);
   const rec = { at: Date.now(), ok: c.ok, note, photo: c.photo || null, by: S.me };
   S.sheetOpen = false; $('#sheet').hidden = true; S.ck = null;
   try {
     await W(() => updateDoc(doc(db, 'shifts', sh.id), { ['closing.' + c.pid]: rec }));
-    if (mkInc) await W(() => addDoc(collection(db, 'incidents'), { shiftId: sh.id, date: sh.date, type: sh.type, staff: S.me, at: rec.at, desc: note || ('ملاحظة في ' + p.area), location: p.area + ' – ' + p.name, villa: '', dept, status: 'Open', actions: '', photos: c.photo ? [c.photo] : [], afterPhotos: [] }));
+    if (mkInc) await W(() => addDoc(collection(db, 'incidents'), { shiftId: sh.id, date: sh.date, type: sh.type, staff: S.me, at: rec.at, desc: note || ('Issue at ' + p.area), location: p.area + ' – ' + p.name, villa: '', dept, status: 'Open', actions: '', photos: c.photo ? [c.photo] : [], afterPhotos: [] }));
   } catch (e) { }
   render();
 }
-const INC_CAT = [['obs', 'ملاحظة'], ['maint', 'صيانة / سلامة'], ['lost', 'مفقودات Lost & Found'], ['injury', 'Code Blue 🔵 إصابة / حالة طبية']];
+const INC_CAT = [['obs', 'Issue'], ['maint', 'Maintenance / Safety'], ['lost', 'Lost & Found'], ['injury', 'Code Blue 🔵 Injury / Medical']];
 function incForm() {
   const sh = myShift(); S.form = { kind: 'inc', cat: 'obs', who: 'guest', own: 'unknown', photos: [], status: 'Open', shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '' };
   const locs = [...new Set(['Lobby', 'B Level', 'Loading Area', 'Clubhouse', 'Control Room', ...(S.cfg.zones || []).flatMap(z => [z.name, ...(z.points || []).map(p => p.name)])])];
-  openSheet(`${head2('ملاحظة / مشكلة جديدة')}
-  <span class="lbl">النوع</span><div class="chips" id="catChips">${INC_CAT.map(([k, l]) => `<button class="chip ${k === 'obs' ? 'on' : ''}" data-act="fcat" data-v="${k}">${l}</button>`).join('')}</div>
-  <div class="field"><label for="fDesc" id="fDescL">وصف المشكلة</label><textarea id="fDesc"></textarea></div>
-  <div class="choice"><div class="field"><label for="fLoc">الموقع</label><input id="fLoc" list="locs"><datalist id="locs">${locs.map(l => `<option value="${esc(l)}">`).join('')}</datalist></div><div class="field" id="villaBox"><label for="fVilla">رقم الفيلا / الغرفة (اختياري)</label><input id="fVilla" inputmode="numeric"></div></div>
+  openSheet(`${head2('New note / issue')}
+  <span class="lbl">Type</span><div class="chips" id="catChips">${INC_CAT.map(([k, l]) => `<button class="chip ${k === 'obs' ? 'on' : ''}" data-act="fcat" data-v="${k}">${l}</button>`).join('')}</div>
+  <div class="field"><label for="fDesc" id="fDescL">Description</label><textarea id="fDesc"></textarea></div>
+  <div class="choice"><div class="field"><label for="fLoc">Location</label><input id="fLoc" list="locs"><datalist id="locs">${locs.map(l => `<option value="${esc(l)}">`).join('')}</datalist></div><div class="field" id="villaBox"><label for="fVilla">Villa / Room no. (optional)</label><input id="fVilla" inputmode="numeric"></div></div>
   <div id="lostBox" hidden class="card" style="gap:10px"><b>Lost & Found</b>
-   <span class="lbl">الغرض يخص</span><div class="chips" id="ownChips"><button class="chip on" data-act="fown" data-v="unknown">غير معروف</button><button class="chip" data-act="fown" data-v="guest">ضيف Guest</button><button class="chip" data-act="fown" data-v="emp">موظف Employee</button></div>
-   <div class="field" id="ownNameBox" hidden><label for="oName">اسمه (اختياري)</label><input id="oName"></div>
-   <div class="field"><label for="oBy">مين لقاه</label><input id="oBy" placeholder="مثال: Housekeeping – Ali"></div>
-   <div class="field"><label for="oKept">وين انحفظ</label><input id="oKept" placeholder="مثال: Security Office"></div></div>
-  <div id="injBox" hidden class="card" style="gap:10px"><b>Code Blue · بيانات المصاب</b>
-   <span class="lbl">المصاب</span><div class="chips" id="whoChips"><button class="chip on" data-act="fwho" data-v="guest">ضيف Guest</button><button class="chip" data-act="fwho" data-v="emp">موظف Employee</button></div>
-   <div class="field"><label for="iName">اسم المصاب</label><input id="iName"></div>
-   <div id="empBox" hidden><div class="choice"><div class="field"><label for="iId">رقمه الوظيفي</label><input id="iId" dir="ltr"></div><div class="field"><label for="iDept">قسمه</label><input id="iDept" list="deptl"><datalist id="deptl">${(S.cfg.depts || []).map(d => `<option value="${esc(d)}">`).join('')}</datalist></div></div></div>
-   <div class="field"><label for="iSec">الأمن اللي حضروا</label><input id="iSec" placeholder="مثال: Rayan, Kareem"></div>
-   <div class="field"><label for="iOth">حضر من الأقسام الثانية</label><input id="iOth" placeholder="مثال: Eng – Ahmed, Veshnu"></div></div>
-  <div class="field" id="deptBox"><label for="fDept">القسم المُبلَّغ</label><select id="fDept">${(S.cfg.depts || []).map(d => `<option>${esc(d)}</option>`).join('')}</select></div>
-  ${photoField('form', [], 'الصور')}
-  <span class="lbl">الحالة</span><div class="chips" id="stChips">${['Open', 'In Progress', 'Closed'].map(s => `<button class="chip ${s === 'Open' ? 'on' : ''}" data-act="fst" data-v="${s}">${s}</button>`).join('')}</div>
-  <div class="field"><label for="fAct">الإجراءات المتخذة (إجراء بكل سطر)</label><textarea id="fAct"></textarea></div>
-  <span class="mute">المُرسِل: ${esc(S.me)} · ${tm(Date.now())}</span>
-  <button class="btn" data-act="inc-save">إرسال</button>`);
+   <span class="lbl">Item belongs to</span><div class="chips" id="ownChips"><button class="chip on" data-act="fown" data-v="unknown">Unknown</button><button class="chip" data-act="fown" data-v="guest">Guest</button><button class="chip" data-act="fown" data-v="emp">Employee</button></div>
+   <div class="field" id="ownNameBox" hidden><label for="oName">Name (optional)</label><input id="oName"></div>
+   <div class="field"><label for="oBy">Found by</label><input id="oBy" placeholder="Example: Housekeeping – Ali"></div>
+   <div class="field"><label for="oKept">Kept at</label><input id="oKept" placeholder="Example: Security Office"></div></div>
+  <div id="injBox" hidden class="card" style="gap:10px"><b>Code Blue · Injured person</b>
+   <span class="lbl">Injured person</span><div class="chips" id="whoChips"><button class="chip on" data-act="fwho" data-v="guest">Guest</button><button class="chip" data-act="fwho" data-v="emp">Employee</button></div>
+   <div class="field"><label for="iName">Name</label><input id="iName"></div>
+   <div id="empBox" hidden><div class="choice"><div class="field"><label for="iId">Employee ID</label><input id="iId" dir="ltr"></div><div class="field"><label for="iDept">Department</label><input id="iDept" list="deptl"><datalist id="deptl">${(S.cfg.depts || []).map(d => `<option value="${esc(d)}">`).join('')}</datalist></div></div></div>
+   <div class="field"><label for="iSec">Security who attended</label><input id="iSec" placeholder="Example: Rayan, Kareem"></div>
+   <div class="field"><label for="iOth">Others who attended</label><input id="iOth" placeholder="Example: Eng – Ahmed, Veshnu"></div></div>
+  <div class="field" id="deptBox"><label for="fDept">Reported to</label><select id="fDept">${(S.cfg.depts || []).map(d => `<option>${esc(d)}</option>`).join('')}</select></div>
+  ${photoField('form', [], 'Photos')}
+  <span class="lbl">Status</span><div class="chips" id="stChips">${['Open', 'In Progress', 'Closed'].map(s => `<button class="chip ${s === 'Open' ? 'on' : ''}" data-act="fst" data-v="${s}">${s}</button>`).join('')}</div>
+  <div class="field"><label for="fAct">Action taken (one per line)</label><textarea id="fAct"></textarea></div>
+  <span class="mute">Sent by: ${esc(S.me)} · ${tm(Date.now())}</span>
+  <button class="btn" data-act="inc-save">Send</button>`);
 }
 async function saveInc() {
   const f = S.form; const desc = $('#fDesc').value.trim();
-  if (!desc) { toast('اكتب وصف المشكلة'); return } if (f.uploading) { toast('انتظر رفع الصور'); return }
+  if (!desc) { toast('Write a description'); return } if (f.uploading) { toast('Wait for photos to upload'); return }
   const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, at: Date.now(), cat: f.cat || 'obs', desc, location: $('#fLoc').value.trim(), villa: $('#fVilla').value.trim(), dept: f.cat === 'injury' ? '' : $('#fDept').value, status: f.status, actions: $('#fAct').value.trim(), photos: f.photos, afterPhotos: [] };
   if (f.cat === 'lost') d.lost = { own: f.own || 'unknown', name: f.own === 'unknown' ? '' : $('#oName').value.trim(), by: $('#oBy').value.trim(), kept: $('#oKept').value.trim() };
-  if (f.cat === 'injury') { const g = f.who !== 'emp'; d.inj = { who: g ? 'guest' : 'emp', name: $('#iName').value.trim(), id: g ? '' : $('#iId').value.trim(), dept: g ? '' : $('#iDept').value.trim(), sec: $('#iSec').value.trim(), oth: $('#iOth').value.trim() }; if (!g && !d.inj.name) { toast('اكتب اسم الموظف المصاب'); return } }
-  closeSheet(); try { await W(() => addDoc(collection(db, 'incidents'), d), 'تم الإرسال') } catch (e) { }
+  if (f.cat === 'injury') { const g = f.who !== 'emp'; d.inj = { who: g ? 'guest' : 'emp', name: $('#iName').value.trim(), id: g ? '' : $('#iId').value.trim(), dept: g ? '' : $('#iDept').value.trim(), sec: $('#iSec').value.trim(), oth: $('#iOth').value.trim() }; if (!g && !d.inj.name) { toast('Enter the injured employee’s name'); return } }
+  closeSheet(); try { await W(() => addDoc(collection(db, 'incidents'), d), 'Sent') } catch (e) { }
 }
 function incDetail(id) {
   const i = S.incidents.find(x => x.id === id); if (!i) return;
   S.form = { kind: 'incEdit', id, status: i.status, after: [...(i.afterPhotos || [])] };
   openSheet(`${head2(esc(i.desc))}
-  <div class="card" style="gap:4px"><span><b>الموقع:</b> ${esc(i.location || '—')}${i.villa ? ' · فيلا ' + esc(i.villa) : ''}</span><span><b>المُرسِل:</b> ${esc(i.staff)} · ${tm(i.at)} · ${esc(i.date ? fDay(i.date) : '')}</span><span><b>القسم:</b> ${esc(i.dept || '—')}</span></div>
-  ${i.photos?.length ? `<span class="lbl">صور المشكلة</span><div class="photos">${i.photos.map(p => imgTag(p)).join('')}</div>` : ''}
-  <span class="lbl">الحالة</span><div class="chips" id="stChips">${['Open', 'In Progress', 'Closed'].map(s => `<button class="chip ${s === i.status ? 'on' : ''}" data-act="fst" data-v="${s}">${s}</button>`).join('')}</div>
-  <div class="field"><label for="fAct">الإجراءات المتخذة</label><textarea id="fAct">${esc(i.actions || '')}</textarea></div>
-  ${(i.notes || []).length ? `<span class="lbl">ملاحظات المتابعة</span>${i.notes.map(n => `<span class="mute">• ${esc(n.by)} · ${tm(n.at)}: ${esc(n.text)}</span>`).join('')}` : ''}
-  ${photoField('after', S.form.after, 'صور بعد المعالجة')}
-  <button class="btn" data-act="inc-upd">حفظ</button>`);
+  <div class="card" style="gap:4px"><span><b>Location:</b> ${esc(i.location || '—')}${i.villa ? ' · Villa ' + esc(i.villa) : ''}</span><span><b>Sent by:</b> ${esc(i.staff)} · ${tm(i.at)} · ${esc(i.date ? fDay(i.date) : '')}</span><span><b>Department:</b> ${esc(i.dept || '—')}</span></div>
+  ${i.photos?.length ? `<span class="lbl">Issue photos</span><div class="photos">${i.photos.map(p => imgTag(p)).join('')}</div>` : ''}
+  <span class="lbl">Status</span><div class="chips" id="stChips">${['Open', 'In Progress', 'Closed'].map(s => `<button class="chip ${s === i.status ? 'on' : ''}" data-act="fst" data-v="${s}">${s}</button>`).join('')}</div>
+  <div class="field"><label for="fAct">Action taken</label><textarea id="fAct">${esc(i.actions || '')}</textarea></div>
+  ${(i.notes || []).length ? `<span class="lbl">Follow-up notes</span>${i.notes.map(n => `<span class="mute">• ${esc(n.by)} · ${tm(n.at)}: ${esc(n.text)}</span>`).join('')}` : ''}
+  ${photoField('after', S.form.after, 'Photos after fixing')}
+  <button class="btn" data-act="inc-upd">Save</button>`);
 }
-async function updInc() { const f = S.form; if (f.uploading) { toast('انتظر رفع الصور'); return } const d = { status: f.status, actions: $('#fAct').value.trim(), afterPhotos: f.after, updatedAt: Date.now(), updatedBy: S.me }; closeSheet(); try { await W(() => updateDoc(doc(db, 'incidents', f.id), d), 'تم التحديث') } catch (e) { } }
+async function updInc() { const f = S.form; if (f.uploading) { toast('Wait for photos to upload'); return } const d = { status: f.status, actions: $('#fAct').value.trim(), afterPhotos: f.after, updatedAt: Date.now(), updatedBy: S.me }; closeSheet(); try { await W(() => updateDoc(doc(db, 'incidents', f.id), d), 'Updated') } catch (e) { } }
 function taskForm() {
   const sh = myShift(); S.form = { kind: 'task', photos: [], shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '' };
-  openSheet(`${head2('مهمة جديدة')}
-  <div class="field"><label for="tType">نوع المهمة</label><select id="tType">${(S.cfg.taskTypes || []).map(t => `<option>${esc(t)}</option>`).join('')}</select></div>
-  <div class="field"><label for="tLoc">الموقع</label><input id="tLoc"></div>
-  <div class="field"><label for="tNote">ملاحظات</label><textarea id="tNote"></textarea></div>
-  ${photoField('form', [], 'الصور')}
-  <button class="btn" data-act="task-save">بدء المهمة</button>`);
+  openSheet(`${head2('New task')}
+  <div class="field"><label for="tType">Task type</label><select id="tType">${(S.cfg.taskTypes || []).map(t => `<option>${esc(t)}</option>`).join('')}</select></div>
+  <div class="field"><label for="tLoc">Location</label><input id="tLoc"></div>
+  <div class="field"><label for="tNote">Notes</label><textarea id="tNote"></textarea></div>
+  ${photoField('form', [], 'Photos')}
+  <button class="btn" data-act="task-save">Start task</button>`);
 }
-async function saveTask() { const f = S.form; if (f.uploading) { toast('انتظر رفع الصور'); return } const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, kind: $('#tType').value, location: $('#tLoc').value.trim(), notes: $('#tNote').value.trim(), photos: f.photos, startAt: Date.now(), endAt: null, status: 'In Progress' }; d.type = d.kind; d.shiftType = f.type; delete d.kind; closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'بدأت المهمة') } catch (e) { } }
+async function saveTask() { const f = S.form; if (f.uploading) { toast('Wait for photos to upload'); return } const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, kind: $('#tType').value, location: $('#tLoc').value.trim(), notes: $('#tNote').value.trim(), photos: f.photos, startAt: Date.now(), endAt: null, status: 'In Progress' }; d.type = d.kind; d.shiftType = f.type; delete d.kind; closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'Task started') } catch (e) { } }
 function taskDetail(id) {
   const t = S.tasks.find(x => x.id === id); if (!t) return;
   S.form = { kind: 'taskEdit', id, status: t.status, photos: [...(t.photos || [])] };
   openSheet(`${head2(esc(t.type))}
-  <div class="card" style="gap:4px">${t.assignedBy ? `<span><b>تكليف من:</b> ${esc(t.assignedBy)}${t.due ? ' · الموعد ' + esc(t.due.replace('T', ' ')) : ''}</span>` : ''}<span><b>الموظف:</b> ${esc(t.staff)}</span><span><b>الموقع:</b> ${esc(t.location || '—')}</span><span><b>الوقت:</b> ${tm(t.startAt)} – ${t.endAt ? tm(t.endAt) : 'جارية'}</span></div>
-  <span class="lbl">الحالة</span><div class="chips" id="stChips">${['Pending', 'In Progress', 'Completed'].map(s => `<button class="chip ${s === t.status ? 'on' : ''}" data-act="fst" data-v="${s}">${s}</button>`).join('')}</div>
-  <div class="field"><label for="tNote">ملاحظات</label><textarea id="tNote">${esc(t.notes || '')}</textarea></div>
-  ${photoField('form', S.form.photos, 'الصور')}
-  <button class="btn" data-act="task-upd">حفظ</button>`);
+  <div class="card" style="gap:4px">${t.assignedBy ? `<span><b>Assigned by:</b> ${esc(t.assignedBy)}${t.due ? ' · due ' + esc(t.due.replace('T', ' ')) : ''}</span>` : ''}<span><b>Staff:</b> ${esc(t.staff)}</span><span><b>Location:</b> ${esc(t.location || '—')}</span><span><b>Time:</b> ${tm(t.startAt)} – ${t.endAt ? tm(t.endAt) : 'In progress'}</span></div>
+  <span class="lbl">Status</span><div class="chips" id="stChips">${['Pending', 'In Progress', 'Completed'].map(s => `<button class="chip ${s === t.status ? 'on' : ''}" data-act="fst" data-v="${s}">${s}</button>`).join('')}</div>
+  <div class="field"><label for="tNote">Notes</label><textarea id="tNote">${esc(t.notes || '')}</textarea></div>
+  ${photoField('form', S.form.photos, 'Photos')}
+  <button class="btn" data-act="task-upd">Save</button>`);
 }
-async function updTask() { const f = S.form; if (f.uploading) { toast('انتظر رفع الصور'); return } const t = S.tasks.find(x => x.id === f.id); const d = { status: f.status, notes: $('#tNote').value.trim(), photos: f.photos }; if (f.status === 'Completed' && !t?.endAt) d.endAt = Date.now(); if (f.status !== 'Completed') d.endAt = null; if (t?.assignedBy && f.status !== 'Pending' && !S.isMgr) { const sh = myShift(); if (sh && !t.shiftId) { d.shiftId = sh.id; d.date = sh.date; d.shiftType = sh.type } if (t.assignedTo === 'ALL') d.staff = S.me; if (f.status === 'Completed') d.doneBy = S.me } closeSheet(); try { await W(() => updateDoc(doc(db, 'tasks', f.id), d), 'تم الحفظ') } catch (e) { } }
-function hoForm() { openSheet(`${head2('بند تسليم للشفت الجاي')}<div class="field"><label for="hoText">وش يحتاج متابعة؟</label><textarea id="hoText" placeholder="مثال: سيف غرفة 114 يحتاج فك ترميز، يُبلّغ RSG"></textarea></div><button class="btn" data-act="ho-save">إضافة</button>`) }
-async function saveHo() { const sh = myShift(); const text = $('#hoText').value.trim(); if (!text) { toast('اكتب البند'); return } closeSheet(); try { await W(() => addDoc(collection(db, 'handovers'), { text, by: S.me, at: Date.now(), shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '', status: 'open' }), 'تمت الإضافة') } catch (e) { } }
-function hoList() { const H = openHandovers(); openSheet(`${head2('بنود التسليم المفتوحة')}${H.length ? H.map(hoCard).join('') : '<div class="empty">لا يوجد</div>'}`) }
+async function updTask() { const f = S.form; if (f.uploading) { toast('Wait for photos to upload'); return } const t = S.tasks.find(x => x.id === f.id); const d = { status: f.status, notes: $('#tNote').value.trim(), photos: f.photos }; if (f.status === 'Completed' && !t?.endAt) d.endAt = Date.now(); if (f.status !== 'Completed') d.endAt = null; if (t?.assignedBy && f.status !== 'Pending' && !S.isMgr) { const sh = myShift(); if (sh && !t.shiftId) { d.shiftId = sh.id; d.date = sh.date; d.shiftType = sh.type } if (t.assignedTo === 'ALL') d.staff = S.me; if (f.status === 'Completed') d.doneBy = S.me } closeSheet(); try { await W(() => updateDoc(doc(db, 'tasks', f.id), d), 'Saved') } catch (e) { } }
+function hoForm() { openSheet(`${head2('Handover item for the next shift')}<div class="field"><label for="hoText">What needs follow-up?</label><textarea id="hoText" placeholder="Example: Safe in room 114 needs decoding, notify RSG"></textarea></div><button class="btn" data-act="ho-save">Add</button>`) }
+async function saveHo() { const sh = myShift(); const text = $('#hoText').value.trim(); if (!text) { toast('Write the item'); return } closeSheet(); try { await W(() => addDoc(collection(db, 'handovers'), { text, by: S.me, at: Date.now(), shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '', status: 'open' }), 'Added') } catch (e) { } }
+function hoList() { const H = openHandovers(); openSheet(`${head2('Open handover items')}${H.length ? H.map(hoCard).join('') : '<div class="empty">None</div>'}`) }
 
 /* ---------- settings ---------- */
-function vSettingsHint() { return `<div class="card"><b>الإعدادات</b><span class="mute">الموظفين، المناطق والنقاط، الشفتات، المهام، الأقسام، والعهدة.</span><button class="btn" data-act="settings">فتح الإعدادات</button></div>` }
+function vSettingsHint() { return `<div class="card"><b>Settings</b><span class="mute">Staff, zones & points, shifts, tasks, departments, and equipment.</span><button class="btn" data-act="settings">Open settings</button></div>` }
 function openSettings() { S.form = { kind: 'set', cfg: JSON.parse(JSON.stringify(S.cfg || DEFAULT_CFG)) }; drawSettings() }
 function drawSettings() {
   const c = S.form.cfg;
-  openSheet(`${head2('الإعدادات')}
-  <span class="lbl">الشفتات</span>${TYPES.map(k => { const t = c.shiftTypes[k] || {}; return `<div class="zrow"><b>${esc(k.toUpperCase())}</b><div class="choice"><div class="field"><label for="sn-${k}">الاسم</label><input id="sn-${k}" value="${esc(t.name || '')}"></div><div class="field"><label for="sh-${k}">الأوقات</label><input id="sh-${k}" dir="ltr" value="${esc(t.hours || '')}"></div><div class="field"><label for="sr-${k}">عدد الجولات</label><input id="sr-${k}" type="number" min="1" max="12" value="${t.rounds || 3}"></div><div class="field"><label for="sm-${k}">دقائق الجولة</label><input id="sm-${k}" type="number" min="5" max="480" value="${t.minutes || 60}"></div></div></div>` }).join('')}
+  openSheet(`${head2('Settings')}
+  <span class="lbl">Shifts</span>${TYPES.map(k => { const t = c.shiftTypes[k] || {}; return `<div class="zrow"><b>${esc(k.toUpperCase())}</b><div class="choice"><div class="field"><label for="sn-${k}">Name</label><input id="sn-${k}" value="${esc(t.name || '')}"></div><div class="field"><label for="sh-${k}">Hours</label><input id="sh-${k}" dir="ltr" value="${esc(t.hours || '')}"></div><div class="field"><label for="sr-${k}">Rounds</label><input id="sr-${k}" type="number" min="1" max="12" value="${t.rounds || 3}"></div><div class="field"><label for="sm-${k}">Round minutes</label><input id="sm-${k}" type="number" min="5" max="480" value="${t.minutes || 60}"></div></div></div>` }).join('')}
 
-  <span class="lbl">المناطق والنقاط</span><span class="mute">"نايت فقط" تظهر في شفت النايت بس. اكتب كل نقطة بسطر.</span>
-  <div class="list" id="zl">${(c.zones || []).map((z, i) => `<div class="zrow" data-i="${i}"><div class="choice"><div class="field"><label for="zn-${i}">المنطقة</label><input id="zn-${i}" class="zn" value="${esc(z.name)}"></div><div class="field"><label for="zk-${i}">النوع</label><select id="zk-${i}" class="zk">${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${z.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div><div class="field"><label for="zp-${i}">النقاط</label><textarea id="zp-${i}" class="zp" dir="ltr">${esc((z.points || []).map(p => p.name).join('\n'))}</textarea></div><button class="btn2 btn-bad" data-act="zdel" data-v="${i}">حذف المنطقة</button></div>`).join('')}</div>
-  <button class="btn2" data-act="zadd">+ إضافة منطقة</button>
-  <div class="field"><label for="sEq">العهدة (بند بكل سطر)</label><textarea id="sEq" dir="ltr">${esc((c.equipment || []).join('\n'))}</textarea></div>
-  <div class="field"><label for="sTasks">أنواع المهام (نوع بكل سطر)</label><textarea id="sTasks" dir="ltr" style="min-height:140px">${esc((c.taskTypes || []).join('\n'))}</textarea></div>
-  <div class="field"><label for="sDepts">الأقسام (قسم بكل سطر)</label><textarea id="sDepts" dir="ltr">${esc((c.depts || []).join('\n'))}</textarea></div>
-  <span class="mute">التعديل يطبق على الشفتات الجديدة، والشفتات الجارية تكمل بنقاطها.</span>
-  <button class="btn" data-act="set-save">حفظ الإعدادات</button>`);
+  <span class="lbl">Zones & points</span><span class="mute">"Night only" show in the night shift only. One point per line.</span>
+  <div class="list" id="zl">${(c.zones || []).map((z, i) => `<div class="zrow" data-i="${i}"><div class="choice"><div class="field"><label for="zn-${i}">Zone</label><input id="zn-${i}" class="zn" value="${esc(z.name)}"></div><div class="field"><label for="zk-${i}">Type</label><select id="zk-${i}" class="zk">${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${z.kind === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div><div class="field"><label for="zp-${i}">Points</label><textarea id="zp-${i}" class="zp" dir="ltr">${esc((z.points || []).map(p => p.name).join('\n'))}</textarea></div><button class="btn2 btn-bad" data-act="zdel" data-v="${i}">Delete zone</button></div>`).join('')}</div>
+  <button class="btn2" data-act="zadd">+ Add zone</button>
+  <div class="field"><label for="sEq">Equipment (one per line)</label><textarea id="sEq" dir="ltr">${esc((c.equipment || []).join('\n'))}</textarea></div>
+  <div class="field"><label for="sTasks">Task types (one per line)</label><textarea id="sTasks" dir="ltr" style="min-height:140px">${esc((c.taskTypes || []).join('\n'))}</textarea></div>
+  <div class="field"><label for="sDepts">Departments (one per line)</label><textarea id="sDepts" dir="ltr">${esc((c.depts || []).join('\n'))}</textarea></div>
+  <span class="mute">Changes apply to new shifts; running shifts keep their points.</span>
+  <button class="btn" data-act="set-save">Save settings</button>`);
 }
 function readSettings() {
   const c = S.form.cfg; const st = {};
@@ -1050,11 +1050,11 @@ async function startShift() {
   if (tk0) d.equipIn = []; else d.eqTaker = true;
   if (S.pickRole === 'patrol') { d.closingList = S.cfg.closing || CLOSING; d.closing = {} }
   S.startStep = 'type'; S.equip = {};
-  try { await W(() => addDoc(collection(db, 'shifts'), d), 'بدأ الشفت') } catch (e) { }
+  try { await W(() => addDoc(collection(db, 'shifts'), d), 'Shift started') } catch (e) { }
 }
 async function startRound() { const sh = myShift(); if (!sh || curRound(sh)) return; const n = (sh.rounds || []).length + 1; try { await W(() => updateDoc(doc(db, 'shifts', sh.id), { rounds: [...(sh.rounds || []), { n, startAt: Date.now(), endAt: null, status: 'active' }] })); S.openZ = null } catch (e) { } }
 function endRoundRows(sh) { const r = curRound(sh); if (!r) return null; const all = doneIn(sh, r.n) === pts(sh).length; const st = all ? (Date.now() <= r.startAt + sh.minutes * 60000 ? 'completed' : 'late') : 'incomplete'; return sh.rounds.map(x => x.n === r.n ? { ...x, endAt: Date.now(), status: st } : x) }
-function confirmSheet(title, body, act, label, extra = '') { openSheet(`<h2 style="font-size:20px">${title}</h2><span class="mute">${body}</span>${extra}<div class="row" style="flex-wrap:nowrap"><button class="btn2" style="flex:1" data-act="close">رجوع</button><button class="btn" style="flex:1" data-act="${act}">${label}</button></div>`) }
+function confirmSheet(title, body, act, label, extra = '') { openSheet(`<h2 style="font-size:20px">${title}</h2><span class="mute">${body}</span>${extra}<div class="row" style="flex-wrap:nowrap"><button class="btn2" style="flex:1" data-act="close">Back</button><button class="btn" style="flex:1" data-act="${act}">${label}</button></div>`) }
 async function endRound() { const sh = myShift(); closeSheet(); if (!sh) return; const rows = endRoundRows(sh); if (!rows) return; try { await W(() => updateDoc(doc(db, 'shifts', sh.id), { rounds: rows })) } catch (e) { } }
 async function endShift() {
   const sh = myShift(); if (!sh) return;
@@ -1063,7 +1063,7 @@ async function endShift() {
   const rows = endRoundRows(sh); const d = { endAt: Date.now(), equipOut: eqOut }; if (rows) d.rounds = rows;
   try {
     if (text) for (const l of lines(text)) await addDoc(collection(db, 'handovers'), { text: l, by: S.me, at: Date.now(), shiftId: sh.id, date: sh.date, type: sh.type, status: 'open' });
-    await W(() => updateDoc(doc(db, 'shifts', sh.id), d), 'انتهى الشفت – يعطيك العافية');
+    await W(() => updateDoc(doc(db, 'shifts', sh.id), d), 'Shift ended – thank you');
   } catch (e) { }
 }
 
@@ -1074,9 +1074,9 @@ const A = {
   'adm-open': () => { S.adminForm = true; S.loginMsg = ''; render() },
   'adm-close': () => { S.adminForm = false; S.loginMsg = ''; render() },
   'adm-login': () => adminLogin(),
-  'logout-ask': () => confirmSheet('تسجيل خروج؟', S.isAdmin ? 'تحتاج رقمك الوظيفي والرقم السري عشان ترجع تدخل.' : 'بعد الخروج تحتاج رمز جديد من المسؤول عشان ترجع تدخل.', 'logout', 'خروج'),
+  'logout-ask': () => confirmSheet('Sign out?', S.isAdmin ? 'You’ll need your ID and password to sign back in.' : 'After signing out you’ll need a new code from the admin to sign back in.', 'logout', 'Sign out'),
   logout: async () => { if (S.sheetOpen) { $('#sheet').hidden = true; S.sheetOpen = false } clearData(); S.adminForm = false; await signOut(auth); S.view = 'shift' },
-  seed: () => W(() => setDoc(doc(db, 'config', 'main'), { ...DEFAULT_CFG, updatedAt: Date.now() }), 'تم تجهيز الإعدادات'),
+  seed: () => W(() => setDoc(doc(db, 'config', 'main'), { ...DEFAULT_CFG, updatedAt: Date.now() }), 'Settings ready'),
   ptype: b => { S.pickType = b.dataset.v; render() },
   prole: b => { S.pickRole = b.dataset.v; render() },
   shtab: b => { S.shTab = b.dataset.v; render() },
@@ -1094,7 +1094,7 @@ const A = {
   'chat-send': () => chatSend(),
   'posts-open': () => postsOpen(),
   'po-name': b => { const f = S.form; f.sel = f.sel === b.dataset.v ? null : b.dataset.v; drawPosts() },
-  'po-post': b => { const f = S.form; if (!f.sel) { toast('اختر الاسم أول'); return } if (f.map[f.sel] === b.dataset.v) delete f.map[f.sel]; else f.map[f.sel] = b.dataset.v; f.sel = null; drawPosts() },
+  'po-post': b => { const f = S.form; if (!f.sel) { toast('Choose a name first'); return } if (f.map[f.sel] === b.dataset.v) delete f.map[f.sel]; else f.map[f.sel] = b.dataset.v; f.sel = null; drawPosts() },
   'posts-send': () => postsSend(),
   'chat-unph': () => { S.chatDraft = $('#chatIn')?.value || ''; S.chatPhoto = null; render(); chatScroll() },
   'cl-note': b => clNoteOpen(b.dataset.v),
@@ -1105,54 +1105,54 @@ const A = {
   'cl-print-a': b => printClosing(S.shifts.filter(x => x.date === b.dataset.d && x.type === b.dataset.t)),
   'pr-go': () => window.print(),
   'pr-close': () => { const el = $('#printArea'); if (el) { el.hidden = true; el.innerHTML = '' } document.body.classList.remove('printing') },
-  'end-round': () => { const sh = myShift(); const r = sh && curRound(sh); if (!r) return; const left = pts(sh).length - doneIn(sh, r.n); confirmSheet('إنهاء الجولة ' + r.n + '؟', left ? `باقي ${left} نقطة، وبتنسجل الجولة غير مكتملة.` : 'كل النقاط مكتملة.', 'end-round-ok', 'إنهاء الجولة') },
+  'end-round': () => { const sh = myShift(); const r = sh && curRound(sh); if (!r) return; const left = pts(sh).length - doneIn(sh, r.n); confirmSheet('End round ' + r.n + '?', left ? `Left ${left} points left, the round will be marked incomplete.` : 'All points done.', 'end-round-ok', 'End round') },
   'end-round-ok': () => endRound(),
   'end-shift': () => { const sh = myShift(); if (!sh) return; const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
-    confirmSheet('إنهاء الشفت؟', sh.role === 'cr' ? 'غرفة التحكم' : `الجولات المنفذة ${n} من ${sh.roundsRequired}.${curRound(sh) ? ' الجولة الجارية بتنتهي.' : ''}${clLeft ? ' باقي ' + clLeft + ' بند في تشييك الإغلاق ما انشيكت.' : ''}`, 'end-shift-ok', 'إنهاء الشفت', `<div class="field"><label for="esHo">بنود تسليم للشفت الجاي (بند بكل سطر، اختياري)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> سلّمت العهدة كاملة</label>' : ''}`) },
+    confirmSheet('End shift?', sh.role === 'cr' ? 'Control Room' : `Rounds done ${n} of ${sh.roundsRequired}.${curRound(sh) ? ' The current round will end.' : ''}${clLeft ? ' ' + clLeft + ' closing checklist items not checked.' : ''}`, 'end-shift-ok', 'End shift', `<div class="field"><label for="esHo">Handover items for the next shift (one per line, optional)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> Equipment handed over complete</label>' : ''}`) },
   'end-shift-ok': () => endShift(),
-  'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => { S.form.cat = b.dataset.v; document.querySelectorAll('#catChips .chip').forEach(x => x.classList.toggle('on', x === b)); const inj = b.dataset.v === 'injury'; $('#injBox').hidden = !inj; $('#lostBox').hidden = b.dataset.v !== 'lost'; $('#villaBox').hidden = inj; $('#fLoc').placeholder = inj ? 'وين صارت الإصابة' : ''; $('#deptBox').hidden = inj; $('#fDescL').textContent = inj ? 'وش صار (وصف الإصابة)' : b.dataset.v === 'lost' ? 'وش الغرض اللي انلقى' : 'وصف المشكلة' }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
+  'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => { S.form.cat = b.dataset.v; document.querySelectorAll('#catChips .chip').forEach(x => x.classList.toggle('on', x === b)); const inj = b.dataset.v === 'injury'; $('#injBox').hidden = !inj; $('#lostBox').hidden = b.dataset.v !== 'lost'; $('#villaBox').hidden = inj; $('#fLoc').placeholder = inj ? 'Where did the injury happen' : ''; $('#deptBox').hidden = inj; $('#fDescL').textContent = inj ? 'What happened (injury description)' : b.dataset.v === 'lost' ? 'What item was found' : 'Description' }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
   'new-task': () => { if (S.cfg) taskForm() }, 'task-save': () => saveTask(), task: b => taskDetail(b.dataset.v), 'task-upd': () => updTask(), taskf: b => { S.taskF = b.dataset.v; render() },
   'new-ho': () => hoForm(), 'ho-save': () => saveHo(), 'ho-list': () => hoList(),
-  'ho-close': b => { const id = b.dataset.v; W(() => updateDoc(doc(db, 'handovers', id), { status: 'closed', closedBy: S.me, closedAt: Date.now() }), 'تم').then(() => { if (S.sheetOpen) hoList() }).catch(() => { }) },
+  'ho-close': b => { const id = b.dataset.v; W(() => updateDoc(doc(db, 'handovers', id), { status: 'closed', closedBy: S.me, closedAt: Date.now() }), 'Done').then(() => { if (S.sheetOpen) hoList() }).catch(() => { }) },
   fst: b => { if (!S.form) return; S.form.status = b.dataset.v; document.querySelectorAll('#stChips .chip').forEach(x => x.classList.toggle('on', x === b)) },
   crcode: b => { const sh = myShift(); if (sh) W(() => updateDoc(doc(db, 'shifts', sh.id), { 'cr.code': b.dataset.v })).catch(() => { }) },
-  crlog: () => { const sh = myShift(); const t = $('#crText').value.trim(); if (!sh || !t) return; W(() => updateDoc(doc(db, 'shifts', sh.id), { 'cr.log': [...(sh.cr?.log || []), { at: Date.now(), text: t, by: S.me }] }), 'تمت الإضافة').catch(() => { }) },
-  crlobby: () => { const sh = myShift(); if (!sh) return; const lb = {}; for (const k of ['occ', 'rooms', 'inh', 'arr', 'dep']) { const v = $('#lb-' + k).value.trim(); if (v !== '') lb[k] = v } W(() => updateDoc(doc(db, 'shifts', sh.id), { 'cr.lobby': lb }), 'تم الحفظ').catch(() => { }) },
+  crlog: () => { const sh = myShift(); const t = $('#crText').value.trim(); if (!sh || !t) return; W(() => updateDoc(doc(db, 'shifts', sh.id), { 'cr.log': [...(sh.cr?.log || []), { at: Date.now(), text: t, by: S.me }] }), 'Added').catch(() => { }) },
+  crlobby: () => { const sh = myShift(); if (!sh) return; const lb = {}; for (const k of ['occ', 'rooms', 'inh', 'arr', 'dep']) { const v = $('#lb-' + k).value.trim(); if (v !== '') lb[k] = v } W(() => updateDoc(doc(db, 'shifts', sh.id), { 'cr.lobby': lb }), 'Saved').catch(() => { }) },
   close: () => closeSheet(),
   'assign-new': () => assignForm(), 'assign-save': () => saveAssign(),
   range: b => { S.range = b.dataset.v; render() },
   issd: b => { S.issDept = b.dataset.v; render() },
-  'inc-note': b => { S.form = { kind: 'note', id: b.dataset.v }; openSheet(`${head2('ملاحظة متابعة')}<div class="field"><label for="ntText">الملاحظة</label><textarea id="ntText"></textarea></div><button class="btn" data-act="note-save">حفظ</button>`) },
-  'note-save': () => { const id = S.form?.id; const t = $('#ntText').value.trim(); if (!t) { toast('اكتب الملاحظة'); return } closeSheet(); W(() => updateDoc(doc(db, 'incidents', id), { notes: arrayUnion({ at: Date.now(), by: S.me, text: t }) }), 'تم الحفظ').catch(() => { }) },
-  'inc-close': b => W(() => updateDoc(doc(db, 'incidents', b.dataset.v), { status: 'Closed', closedBy: S.me, closedAt: Date.now(), updatedAt: Date.now() }), 'تم إغلاق المشكلة').catch(() => { }),
+  'inc-note': b => { S.form = { kind: 'note', id: b.dataset.v }; openSheet(`${head2('Follow-up note')}<div class="field"><label for="ntText">Note</label><textarea id="ntText"></textarea></div><button class="btn" data-act="note-save">Save</button>`) },
+  'note-save': () => { const id = S.form?.id; const t = $('#ntText').value.trim(); if (!t) { toast('Write the note'); return } closeSheet(); W(() => updateDoc(doc(db, 'incidents', id), { notes: arrayUnion({ at: Date.now(), by: S.me, text: t }) }), 'Saved').catch(() => { }) },
+  'inc-close': b => W(() => updateDoc(doc(db, 'incidents', b.dataset.v), { status: 'Closed', closedBy: S.me, closedAt: Date.now(), updatedAt: Date.now() }), 'Issue closed').catch(() => { }),
   'arch-view': b => { S.supDate = b.dataset.d; S.supType = b.dataset.t; S.sup = 'report'; render(); scrollTo(0, 0) },
   'arch-pdf': b => { S.supDate = b.dataset.d; S.supType = b.dataset.t; makePdf(b) },
   sup: b => { S.sup = b.dataset.v; S.view = 'sup'; render(); scrollTo(0, 0) },
   settings: () => openSettings(),
   zadd: () => { S.form.cfg = readSettings(); S.form.cfg.zones.push({ id: 'z' + uid(), name: '', kind: 'normal', points: [] }); drawSettings(); const l = document.querySelectorAll('#zl .zn'); l[l.length - 1]?.focus() },
   zdel: b => { S.form.cfg = readSettings(); S.form.cfg.zones.splice(+b.dataset.v, 1); drawSettings() },
-  'set-save': () => { const c = readSettings(); c.updatedAt = Date.now(); closeSheet(); W(() => setDoc(doc(db, 'config', 'main'), c), 'تم حفظ الإعدادات').catch(() => { }) },
-  copy: async () => { const t = reportText(buildReport()); try { await navigator.clipboard.writeText(t); toast('تم النسخ') } catch (e) { const r = document.createRange(); r.selectNodeContents($('#repText')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('حدد النص وانسخه') } },
+  'set-save': () => { const c = readSettings(); c.updatedAt = Date.now(); closeSheet(); W(() => setDoc(doc(db, 'config', 'main'), c), 'Settings saved').catch(() => { }) },
+  copy: async () => { const t = reportText(buildReport()); try { await navigator.clipboard.writeText(t); toast('Copied') } catch (e) { const r = document.createRange(); r.selectNodeContents($('#repText')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Select the text and copy it') } },
   pdf: b => makePdf(b),
-  'emp-add': () => { const n = $('#empName').value.trim(), id = $('#empId').value.trim(); if (!n) { toast('اكتب الاسم'); return } if (!/^\d{2,12}$/.test(id)) { toast('اكتب الرقم الوظيفي'); return } if (S.employees.some(e => e.id === id)) { toast('هذا الرقم مسجل من قبل'); return } W(() => setDoc(doc(db, 'employees', id), { name: n, at: Date.now(), by: S.me }), 'تمت إضافة ' + n).catch(() => { }) },
-  'emp-del': b => W(() => deleteDoc(doc(db, 'employees', b.dataset.v)), 'تم الحذف').catch(() => { }),
-  'kick-uid': b => W(() => updateDoc(doc(db, 'members', b.dataset.v), { active: false, kickedAt: Date.now(), kickedBy: S.me }), 'تم الطرد').catch(() => { }),
-  kick: b => confirmSheet('طرد ' + esc(S.employees.find(e => e.id === b.dataset.v)?.name || b.dataset.v) + '؟', 'يطلع من الموقع على طول، وما يقدر يدخل مرة ثانية إلا إذا رجعتوه.', 'kick-ok" data-v="' + esc(b.dataset.v), 'طرد'),
+  'emp-add': () => { const n = $('#empName').value.trim(), id = $('#empId').value.trim(); if (!n) { toast('Enter the name'); return } if (!/^\d{2,12}$/.test(id)) { toast('Enter employee ID'); return } if (S.employees.some(e => e.id === id)) { toast('This ID is already registered'); return } W(() => setDoc(doc(db, 'employees', id), { name: n, at: Date.now(), by: S.me }), 'Added ' + n).catch(() => { }) },
+  'emp-del': b => W(() => deleteDoc(doc(db, 'employees', b.dataset.v)), 'Deleted').catch(() => { }),
+  'kick-uid': b => W(() => updateDoc(doc(db, 'members', b.dataset.v), { active: false, kickedAt: Date.now(), kickedBy: S.me }), 'Removed').catch(() => { }),
+  kick: b => confirmSheet('Remove ' + esc(S.employees.find(e => e.id === b.dataset.v)?.name || b.dataset.v) + '?', 'They are signed out immediately and can’t sign in again unless restored.', 'kick-ok" data-v="' + esc(b.dataset.v), 'Remove'),
   'kick-ok': b => { const n = b.dataset.v; closeSheet(); kick(n).catch(() => { }) },
-  unblock: b => W(() => deleteDoc(doc(db, 'blocked', b.dataset.v)), 'تم الإرجاع – يحتاج يدخل برمز جديد').catch(() => { }),
+  unblock: b => W(() => deleteDoc(doc(db, 'blocked', b.dataset.v)), 'Restored – needs to sign in with a new code').catch(() => { }),
   'adm-add': () => addAdmin(),
-  'adm-perm': b => { const a = S.admins.find(x => x.id === b.dataset.v); if (a) W(() => updateDoc(doc(db, 'admins', a.id), { canAdmins: !a.canAdmins }), a.canAdmins ? 'تم سحب الصلاحية' : 'تم إعطاء الصلاحية').catch(() => { }) },
-  'adm-del': b => W(() => deleteDoc(doc(db, 'admins', b.dataset.v)), 'تم الحذف').catch(() => { })
+  'adm-perm': b => { const a = S.admins.find(x => x.id === b.dataset.v); if (a) W(() => updateDoc(doc(db, 'admins', a.id), { canAdmins: !a.canAdmins }), a.canAdmins ? 'Permission removed' : 'Permission given').catch(() => { }) },
+  'adm-del': b => W(() => deleteDoc(doc(db, 'admins', b.dataset.v)), 'Deleted').catch(() => { })
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const f = A[b.dataset.act]; if (f) { e.preventDefault(); f(b) } });
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.matches('input[type=file][data-up]')) {
     const name = t.dataset.up; const file = t.files && t.files[0]; t.value = ''; if (!file) return;
-    if (name === 'chat') { S.chatDraft = $('#chatIn')?.value || ''; S.chatUploading = true; toast('جاري رفع الصورة…'); try { S.chatPhoto = await savePhoto(file); render(); chatScroll() } catch (err) { toast('تعذر رفع الصورة') } S.chatUploading = false; return }
+    if (name === 'chat') { S.chatDraft = $('#chatIn')?.value || ''; S.chatUploading = true; toast('Uploading photo…'); try { S.chatPhoto = await savePhoto(file); render(); chatScroll() } catch (err) { toast('Couldn’t upload photo') } S.chatUploading = false; return }
     const holder = name === 'ck' ? S.ck : S.form; if (!holder) return;
-    holder.uploading = true; toast('جاري رفع الصورة…');
-    try { const id = await savePhoto(file); if (name === 'ck') { S.ck.photo = id; refreshPhotos('ck', [id]); if (S.ck.cl) { const n = $('#clNote'); if (n) S.ck.note = n.value } } else if (name === 'after') { S.form.after.push(id); refreshPhotos('after', S.form.after) } else { S.form.photos.push(id); refreshPhotos('form', S.form.photos) } toast('تم رفع الصورة') } catch (err) { console.error(err); toast('تعذر رفع الصورة') }
+    holder.uploading = true; toast('Uploading photo…');
+    try { const id = await savePhoto(file); if (name === 'ck') { S.ck.photo = id; refreshPhotos('ck', [id]); if (S.ck.cl) { const n = $('#clNote'); if (n) S.ck.note = n.value } } else if (name === 'after') { S.form.after.push(id); refreshPhotos('after', S.form.after) } else { S.form.photos.push(id); refreshPhotos('form', S.form.photos) } toast('Photo uploaded') } catch (err) { console.error(err); toast('Couldn’t upload photo') }
     holder.uploading = false;
   } else if (t.dataset.eq != null) { S.equip[+t.dataset.eq] = t.checked }
   else if (t.id === 'pBetween') { S.pickBetween = t.checked }
@@ -1179,7 +1179,7 @@ let lastSup = 0;
 setInterval(() => {
   if (S.mode !== 'app') return;
   const el = document.querySelector('[data-deadline]');
-  if (el) { const left = +el.dataset.deadline - Date.now(); el.textContent = mmss(left); if (left < 0 && !el.style.color) { el.style.color = '#E9C77B'; const tl = $('#tl'); if (tl) tl.textContent = 'تجاوزت الوقت المحدد' } }
+  if (el) { const left = +el.dataset.deadline - Date.now(); el.textContent = mmss(left); if (left < 0 && !el.style.color) { el.style.color = '#E9C77B'; const tl = $('#tl'); if (tl) tl.textContent = 'Time exceeded' } }
   const se = document.querySelector('[data-shend]'); if (se) se.textContent = hhmm(+se.dataset.shend - Date.now());
   if (S.view === 'code') tickCode();
   if (S.view === 'sup' && S.sup === 'board' && !S.sheetOpen && Date.now() - lastSup > 30000 && !['SELECT', 'INPUT'].includes(document.activeElement?.tagName)) { lastSup = Date.now(); render() }
