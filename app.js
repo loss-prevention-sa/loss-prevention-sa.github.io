@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '42';
+const APP_V = '43';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -594,7 +594,7 @@ function vCR(sh) {
 
 /* ---------- incidents & tasks ---------- */
 function incCard(i) {
-  return `<button class="item" data-act="inc" data-v="${esc(i.id)}">${i.photos?.[0] ? imgTag(i.photos[0], 'thumb') : '<span class="thumb"></span>'}<span class="tx"><b>${esc(i.desc || 'No description')}</b><span class="mute">${esc([i.location, i.villa ? 'Villa ' + i.villa : ''].filter(Boolean).join(' · '))}</span><span class="mute">${esc(i.staff)} · ${tm(i.at)} · ${esc(i.dept || '')}</span></span>${pill(i.status)}</button>`;
+  return `<button class="item" data-act="inc" data-v="${esc(i.id)}">${i.photos?.[0] ? imgTag(i.photos[0], 'thumb') : '<span class="thumb"></span>'}<span class="tx"><b>${esc(i.desc || 'No description')}</b><span class="mute">${esc([i.location, i.villa ? 'Villa ' + i.villa : ''].filter(Boolean).join(' · '))}</span><span class="mute">${esc(i.staff)} · ${tm(i.at)}${i.dept ? ' · ' + esc(i.dept) : ''}</span></span><span class="pill ok">${esc((INC_CAT.find(c => c[0] === (i.cat || 'obs')) || INC_CAT[0])[1])}</span></button>`;
 }
 function vInc() {
   const sh = myShift(); const AS = myAssigned();
@@ -775,7 +775,7 @@ function buildReport(date = S.supDate, type = S.supType) {
   const out = []; const L = (t, o = {}) => out.push({ t, ...o });
   const patrol = G.filter(s => s.role !== 'cr');
   const area = t => { t = String(t || '').toLowerCase(); return /lobby|لوبي/.test(t) ? 'lobby' : /b[\s-]?level|بي ليفل/.test(t) ? 'blevel' : /load|لودينق|لودنق/.test(t) ? 'loading' : /club\s?house|كلوب/.test(t) ? 'club' : /control room|\bcr\b|كنترول/.test(t) ? 'cr' : '' };
-  const iLine = i => i.desc + (i.location ? ' – ' + i.location : '') + (i.villa ? ' (Villa/Room ' + i.villa + ')' : '') + (i.dept && i.dept !== 'Other' ? '. Reported to ' + i.dept : '') + (i.actions ? '. Action taken: ' + i.actions.replace(/\n+/g, '; ') : '') + (i.status === 'Closed' ? ' (resolved)' : '');
+  const iLine = i => i.desc + (i.location ? ' – ' + i.location : '') + (i.villa ? ' (Villa/Room ' + i.villa + ')' : '') + (i.dept && i.dept !== 'Other' ? '. Reported to ' + i.dept : '') + (i.actions ? '. Action taken: ' + i.actions.replace(/\n+/g, '; ') : '');
   const iPh = i => ({ photos: [...(i.photos || []), ...(i.afterPhotos || [])] });
   const B = { cr: [], lobby: [], blevel: [], loading: [], club: [], patrol: [], maint: [], lost: [], injury: [], notes: [] };
   for (const i of inc) { const c = i.cat || 'obs'; if (c === 'injury') B.injury.push(i); else if (c === 'lost') B.lost.push(i); else if (c === 'maint') B.maint.push({ t: '• ' + iLine(i), o: iPh(i) }); else { const a2 = area(i.location + ' ' + i.desc); (B[a2] || B.notes).push({ t: '• ' + iLine(i), o: iPh(i) }) } }
@@ -820,7 +820,7 @@ function buildReport(date = S.supDate, type = S.supType) {
     for (const x of B.patrol) L(x.t, x.o);
   }
   if (B.maint.length) { H('Maintenance / Safety Observations'); for (const x of B.maint) L(x.t, x.o) }
-  if (B.lost.length) { H('Lost & Found'); for (const i of B.lost) { const o = i.lost || {}; L('• ' + i.desc + (i.location ? ' – found at ' + i.location : '') + (i.villa ? ' (Villa/Room ' + i.villa + ')' : '') + '. Owner: ' + (o.own === 'guest' ? 'Guest' + (o.name ? ' – ' + o.name : '') : o.own === 'emp' ? 'Employee' + (o.name ? ' – ' + o.name : '') : 'Unknown') + (o.by ? '. Found by: ' + o.by : '') + (o.kept ? '. Kept at: ' + o.kept : '') + (i.status === 'Closed' ? ' (returned)' : ''), iPh(i)) } }
+  if (B.lost.length) { H('Lost & Found'); for (const i of B.lost) { const o = i.lost || {}; L('• ' + i.desc + (i.location ? ' – found at ' + i.location : '') + (i.villa ? ' (Villa/Room ' + i.villa + ')' : '') + '. Owner: ' + (o.own === 'guest' ? 'Guest' + (o.name ? ' – ' + o.name : '') : o.own === 'emp' ? 'Employee' + (o.name ? ' – ' + o.name : '') : 'Unknown') + (o.by ? '. Found by: ' + o.by : '') + (o.kept ? '. Kept at: ' + o.kept : ''), iPh(i)) } }
   for (const i of B.injury) {
     const j = i.inj || {}; H('Code Blue 🔵 – Incident Report');
     L('Date: ' + fDayE(dayStr(new Date(i.at)))); L('Time: ' + tme(i.at)); if (i.location || i.villa) L('Location: ' + [i.location, i.villa ? 'Villa/Room ' + i.villa : ''].filter(Boolean).join(' – '));
@@ -1006,7 +1006,7 @@ async function saveInc() {
   const f = S.form; const desc = $('#fDesc').value.trim();
   if (f.cat === 'task') { if (f.uploading) { toast('Wait for photos to upload'); return } const d = { shiftId: f.shiftId, date: f.date, shiftType: f.type, type: $('#fTType').value, staff: S.me, location: [$('#fLoc').value.trim(), $('#fVilla').value.trim() ? 'Villa/Room ' + $('#fVilla').value.trim() : ''].filter(Boolean).join(' – '), notes: desc, photos: f.photos, startAt: Date.now(), endAt: Date.now(), status: 'Completed' }; closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'Task logged') } catch (e) { } return }
   if (!desc) { toast('Write a description'); return } if (f.uploading) { toast('Wait for photos to upload'); return }
-  const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, at: Date.now(), cat: f.cat || 'obs', desc, location: $('#fLoc').value.trim(), villa: $('#fVilla').value.trim(), dept: f.cat === 'injury' ? '' : $('#fDept').value, status: f.status, actions: $('#fAct').value.trim(), photos: f.photos, afterPhotos: [] };
+  const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, at: Date.now(), cat: f.cat || 'obs', desc, location: $('#fLoc').value.trim(), villa: $('#fVilla').value.trim(), dept: f.cat === 'injury' ? '' : $('#fDept').value, status: 'Closed', actions: $('#fAct').value.trim(), photos: f.photos, afterPhotos: [] };
   if (f.cat === 'lost') d.lost = { own: f.own || 'unknown', name: f.own === 'unknown' ? '' : $('#oName').value.trim(), by: $('#oBy').value.trim(), kept: $('#oKept').value.trim() };
   if (f.cat === 'injury') { const g = f.who !== 'emp'; d.inj = { who: g ? 'guest' : 'emp', name: $('#iName').value.trim(), id: g ? '' : $('#iId').value.trim(), dept: g ? '' : $('#iDept').value.trim(), sec: $('#iSec').value.trim(), oth: $('#iOth').value.trim() }; if (!g && !d.inj.name) { toast('Enter the injured employee’s name'); return } }
   closeSheet(); try { await W(() => addDoc(collection(db, 'incidents'), d), 'Sent') } catch (e) { }
