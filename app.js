@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '44';
+const APP_V = '45';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -1110,9 +1110,10 @@ async function endShift() {
 function openReport(date, type) {
   S.supDate = date; S.supType = type; const txt = reportText(buildReport(date, type)); const T = S.cfg.shiftTypes?.[type] || {};
   const subj = 'Security Report – ' + fDayE(date) + ' – ' + (T.name || type);
-  openSheet(`${head2('Shift report')}<span class="mute">This is the full team shift report. Email it to Mr. Turki and Mr. Mohammed, and copy it to the Teams chat.</span>
+  openSheet(`${head2('Shift report')}<span class="mute">This is the full team shift report. Send it on Outlook to Mr. Turki and Mr. Mohammed, and copy it to the Teams chat.</span>
   <div class="report" id="repText" style="max-height:45vh;overflow:auto">${esc(txt)}</div>
-  <div class="grid2"><button class="btn gold" data-act="rep-copy" data-d="${esc(date)}" data-t="${esc(type)}">Copy (for Teams)</button><a class="btn" href="mailto:?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(txt)}">Email</a></div>
+  <div class="grid2"><button class="btn gold" data-act="rep-copy" data-d="${esc(date)}" data-t="${esc(type)}">Copy (for Teams)</button><a class="btn" href="ms-outlook://compose?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(txt)}">Outlook</a></div>
+  <a class="btn2" href="mailto:?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(txt)}" style="text-align:center">Email (Mail app)</a>
   <div class="grid2"><a class="btn2" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">WhatsApp</a><button class="btn2" data-act="pdf">${IC.dl} PDF</button></div>`);
 }
 
