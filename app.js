@@ -187,7 +187,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '24';
+const APP_V = '25';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -739,59 +739,67 @@ const SLE = { completed: 'completed', late: 'completed late', incomplete: 'incom
 function buildReport(date = S.supDate, type = S.supType) {
   const { G, inc, tsk, hov } = group(date, type); const T = S.cfg.shiftTypes[type] || {};
   const out = []; const L = (t, o = {}) => out.push({ t, ...o });
-  const patrol = G.filter(s => s.role !== 'cr'), CR = G.filter(hasCR);
-  L('Security Patrolling Report', { b: 1, h: 1 });
+  const patrol = G.filter(s => s.role !== 'cr');
+  const area = t => { t = String(t || '').toLowerCase(); return /lobby|لوبي/.test(t) ? 'lobby' : /b[\s-]?level|بي ليفل/.test(t) ? 'blevel' : /load|لودينق|لودنق/.test(t) ? 'loading' : /club\s?house|كلوب/.test(t) ? 'club' : /control room|\bcr\b|كنترول/.test(t) ? 'cr' : '' };
+  const iLine = i => i.desc + (i.location ? ' – ' + i.location : '') + (i.villa ? ' (Villa/Room ' + i.villa + ')' : '') + (i.dept && i.dept !== 'Other' ? '. Reported to ' + i.dept : '') + (i.actions ? '. Action taken: ' + i.actions.replace(/\n+/g, '; ') : '') + (i.status === 'Closed' ? ' (resolved)' : '');
+  const iPh = i => ({ photos: [...(i.photos || []), ...(i.afterPhotos || [])] });
+  const B = { cr: [], lobby: [], blevel: [], loading: [], club: [], patrol: [], maint: [], lost: [], injury: [], notes: [] };
+  for (const i of inc) { const c = i.cat || 'obs'; if (c === 'injury') B.injury.push(i); else if (c === 'lost') B.lost.push(i); else if (c === 'maint') B.maint.push({ t: '• ' + iLine(i), o: iPh(i) }); else { const a2 = area(i.location + ' ' + i.desc); (B[a2] || B.notes).push({ t: '• ' + iLine(i), o: iPh(i) }) } }
+  const all = pointStats(patrol);
+  for (const o of all) { if (o.kind === 'pantry') continue; for (const c of o.iss) { const a2 = area(o.zone + ' ' + o.name); (B[a2] || B.patrol).push({ t: '• ' + o.name + (c.note ? ': ' + c.note : ' – issue found'), o: { photos: c.photo ? [c.photo] : [] } }) } }
+  L('Security Report', { b: 1, h: 1 });
   L('Date: ' + fDayE(date));
   L('Shift: ' + (T.name || type) + ' (' + (T.hours || '') + ')');
-  const nm = s => s.staff + (s.between ? ' (Between 12–8)' : '');
-  L('Security Officers: ' + ([...new Set(patrol.map(nm))].join(' – ') || '—'));
-
-  L('');
-  let n = 1;
-  L(n++ + '. Control Room', { b: 1 });
-  if (!CR.length) L('No Control Room entries were recorded.');
-  for (const s of CR) {
-    const c = s.cr || {};
-    L(c.code === 'red' ? 'Code Red was reported during the shift.' : c.code === 'yellow' ? 'Code Yellow was reported during the shift.' : 'No alarms, Code Yellow or Code Red incidents were reported.');
-    for (const l of c.log || []) L('• ' + tme(l.at) + ' – ' + l.text);
-    const lb = c.lobby || {}; const parts = [['Occ', lb.occ != null && lb.occ !== '' ? lb.occ + '%' : null], ['Rooms', lb.rooms], ['In-house', lb.inh], ['Arr', lb.arr], ['Dep', lb.dep]].filter(x => x[1] != null && x[1] !== '');
-    if (parts.length) L(parts.map(x => x[0] + ': ' + x[1]).join(' | '));
+  const nm = s => s.staff + (s.between ? ' (Between)' : '');
+  const names = [...new Set(G.map(nm))];
+  if (names.length) { L(''); L('Security Officers:', { b: 1 }); for (const x of names) L('• ' + x) }
+  let n = 1; const H = t => { L(''); L(n++ + '. ' + t, { b: 1 }) };
+  const t0 = Math.min(...G.map(s => s.startAt), Infinity), t1 = Math.max(...G.map(s => s.endAt || Date.now()), 0);
+  const crPeople = [...new Set((S.chat || []).filter(m => m.kind === 'posts' && m.ch === type && m.at >= t0 - 3600000 && m.at <= t1).flatMap(m => (m.posts || []).filter(p => /CR/.test(p.post)).map(p => p.name)))];
+  const codes = G.map(s => s.cr || {}).filter(c => c.code === 'yellow' || c.code === 'red'); const crLog = G.flatMap(s => (s.cr?.log || []));
+  if (crPeople.length || codes.length || crLog.length || B.cr.length) {
+    H('Control Room (CR)');
+    if (crPeople.length) L(crPeople.join(' and ') + ' covered the Control Room (CR) during the shift, monitoring the CCTV system.');
+    for (const c of codes) L(c.code === 'red' ? 'Code Red 🔴 was reported during the shift.' : 'Code Yellow 🟡 was reported during the shift.');
+    for (const l of crLog) L('• ' + tme(l.at) + ' – ' + l.text);
+    for (const x of B.cr) L(x.t, x.o);
   }
-  L('');
-  L(n++ + '. Patrolling', { b: 1 });
-  if (!patrol.length) L('No patrols were recorded.');
-  for (const s of patrol) {
-    const R = s.rounds || []; const Pn = pts(s).length;
-    L(s.staff + ': ' + R.filter(r => r.status !== 'active').length + ' / ' + s.roundsRequired + ' rounds (' + R.map(r => 'R' + r.n + ' ' + tme(r.startAt) + '–' + (r.endAt ? tme(r.endAt) : '…') + ' ' + doneIn(s, r.n) + '/' + Pn + ' ' + SLE[rStat(s, r)]).join('; ') + ')');
+  const lb = G.map(s => s.cr?.lobby || {}).reverse().find(o => Object.values(o).some(v => v !== '' && v != null)) || {};
+  const lparts = [['Occ', lb.occ != null && lb.occ !== '' ? lb.occ + '%' : null], ['In-house', lb.inh], ['Rooms', lb.rooms], ['Arr', lb.arr], ['Dep', lb.dep]].filter(x => x[1] != null && x[1] !== '');
+  if (lparts.length || B.lobby.length) { H('Lobby'); if (lparts.length) L('🏠 ' + lparts.map(x => x[0] + ': ' + x[1]).join(' | ')); for (const x of B.lobby) L(x.t, x.o) }
+  if (B.blevel.length) { H('B Level'); for (const x of B.blevel) L(x.t, x.o) }
+  if (B.loading.length) { H('Loading Area'); for (const x of B.loading) L(x.t, x.o) }
+  if (B.club.length) { H('Clubhouse'); for (const x of B.club) L(x.t, x.o) }
+  const roundsDone = patrol.reduce((a, s) => a + (s.rounds || []).length, 0);
+  const pan = pointStats(patrol, 'pantry'); const openP = pan.filter(o => o.last && !o.last.ok);
+  const clIss = []; const clLeft = [];
+  for (const s of patrol.filter(x => x.closingList)) for (const a2 of s.closingList) { const d = clAreaDone(s, a2); if (d && d < a2.items.length) clLeft.push(a2.name.split(' · ').pop()); for (const i of a2.items) { const c = s.closing?.[i.id]; if (c && !c.ok) clIss.push({ t: '• ' + a2.name.split(' · ').pop() + ' – ' + (c.note || i.en || i.name), o: { photos: c.photo ? [c.photo] : [] } }) } }
+  const clDone = patrol.some(s => s.closingList && Object.keys(s.closing || {}).length);
+  if (roundsDone || openP.length || clIss.length || B.patrol.length || clDone) {
+    H('Patrolling');
+    if (roundsDone) L('Patrols were conducted throughout the resort (' + roundsDone + ' round' + (roundsDone > 1 ? 's' : '') + ').');
+    if (pan.length && pan.every(o => o.last)) { if (!openP.length) L('All pantry doors were checked and found closed.') }
+    for (const o of openP) L('• ' + o.name + ' was found open' + (o.last.note ? ' – ' + o.last.note : ''), { photos: o.last.photo ? [o.last.photo] : [] });
+    if (clDone) L(clIss.length ? 'Closing checklist completed with the following observations:' : 'Closing checklist completed – all areas found closed and in good order.');
+    for (const x of clIss) L(x.t, x.o);
+    if (clLeft.length) L('Closing checklist not completed for: ' + clLeft.join(', ') + '.');
+    for (const x of B.patrol) L(x.t, x.o);
   }
-  const all = pointStats(patrol); const tot = all.reduce((a, o) => a + o.n, 0), exp = all.reduce((a, o) => a + o.exp, 0);
-  if (exp) L('Points checked: ' + tot + ' / ' + exp);
-  const pan = pointStats(patrol, 'pantry');
-  if (pan.length) { const openP = pan.filter(o => o.last && !o.last.ok), un = pan.filter(o => !o.last); if (!openP.length && !un.length) L('All pantry doors were found closed and secured.'); for (const o of openP) L('• ' + o.name + ' found open / not secured' + (o.last.note ? ' – ' + o.last.note : ''), { photos: o.last.photo ? [o.last.photo] : [] }); if (un.length) L('Pantry points not checked: ' + un.map(o => o.name).join(', ')) }
-  const nt = pointStats(patrol, 'night'); if (nt.length) { const ok = nt.filter(o => o.n === o.exp && o.exp).length; L('Night points (' + [...new Set(nt.map(o => o.zone))].join(', ') + '): ' + ok + ' / ' + nt.length + ' fully checked.') }
-  for (const s of patrol.filter(x => x.closingList)) {
-    const A2 = s.closingList; const full = A2.filter(a => clAreaDone(s, a) === a.items.length).length;
-    L('Closing checklist (' + s.staff + '): ' + full + ' / ' + A2.length + ' areas fully checked.');
-    for (const a of A2) for (const i of a.items) { const c = s.closing?.[i.id]; if (c && !c.ok) L('• ' + a.name.split(' · ').pop() + ' – ' + (c.note || 'issue found') + ' (' + tme(c.at) + ', ' + c.by + ')', { photos: c.photo ? [c.photo] : [] }) }
-    const un = A2.filter(a => clAreaDone(s, a) < a.items.length).map(a => a.name.split(' · ').pop() + ' (' + clAreaDone(s, a) + '/' + a.items.length + ')');
-    if (un.length) L('Closing areas not completed: ' + un.join(', '));
+  if (B.maint.length) { H('Maintenance / Safety Observations'); for (const x of B.maint) L(x.t, x.o) }
+  if (B.lost.length) { H('Lost & Found'); for (const i of B.lost) L('• ' + iLine(i), iPh(i)) }
+  for (const i of B.injury) {
+    const j = i.inj || {}; H('Code Blue 🔵 – Incident Report');
+    L('Date: ' + fDayE(dayStr(new Date(i.at)))); L('Time: ' + tme(i.at)); if (i.location) L('Location: ' + i.location + (i.villa ? ' (' + i.villa + ')' : ''));
+    if (j.name) L('Employee: ' + j.name); if (j.id) L('Employee ID: ' + j.id); if (j.dept) L('Department: ' + j.dept);
+    L(i.desc, iPh(i));
+    if (i.actions) { L('Action taken:'); i.actions.split(/\n+/).filter(Boolean).forEach((a3, k) => L(k + 1 + '- ' + a3)) }
+    if (j.sec) L('Security who attended: ' + j.sec); if (j.oth) L('Others who attended: ' + j.oth);
   }
-  const obs = all.filter(o => o.kind !== 'pantry').flatMap(o => o.iss.map(c => ({ o, c })));
-  if (obs.length) { L('Observations:'); for (const { o, c } of obs) L('• ' + o.name + (c.note ? ': ' + c.note : '') + ' (' + tme(c.at) + ', ' + c.by + ')', { photos: c.photo ? [c.photo] : [] }) }
-  const M = missed(patrol); if (M.length) L('Points not checked: ' + M.map(m => m.p.name + ' (R' + m.n + ', ' + m.s + ')').join(', '));
-  L('');
-  L(n++ + '. Tasks', { b: 1 });
-  if (!tsk.length) L('No tasks recorded.');
-  for (const t of tsk) L('• ' + t.type + (t.location ? ' – ' + t.location : '') + ': ' + t.status + ' (' + t.staff + ', ' + tme(t.startAt) + (t.endAt ? '–' + tme(t.endAt) : '') + ')' + (t.notes ? '. ' + t.notes : ''), { photos: t.photos || [] });
-  L('');
-  L(n++ + '. Notes & Incidents', { b: 1 });
-  if (!inc.length) L('No incidents or notes recorded.');
-  for (const i of inc) L('• ' + i.desc + (i.location ? ' – ' + i.location : '') + (i.villa ? ' (Villa ' + i.villa + ')' : '') + '. Reported to ' + (i.dept || '—') + '. Status: ' + i.status + ' (' + i.staff + ', ' + tme(i.at) + ')' + (i.actions ? '. Action: ' + i.actions : ''), { photos: [...(i.photos || []), ...(i.afterPhotos || [])] });
-  L('');
-  L(n++ + '. Handover', { b: 1 });
-  if (!hov.length) L('No new handover items.');
-  for (const h of hov) L('• ' + h.text + (h.status === 'closed' ? ' (resolved)' : ''));
-  const stillOpen = openHandovers().filter(h => !hov.includes(h)); for (const h of stillOpen) L('• (open from earlier) ' + h.text);
+  if (tsk.length) { H('Tasks'); for (const t of tsk) L('• ' + t.type + (t.location ? ' – ' + t.location : '') + (t.status === 'Completed' ? '' : ' (' + t.status + ')') + (t.notes ? '. ' + t.notes : ''), { photos: t.photos || [] }) }
+  if (B.notes.length) { H('Notes'); for (const x of B.notes) L(x.t, x.o) }
+  const stillOpen = openHandovers().filter(h => !hov.includes(h));
+  const hv = [...hov.filter(h => h.status !== 'closed'), ...stillOpen];
+  if (hv.length) { H('Handover ⛔️'); for (const h of hv) L('• ' + h.text) }
   return out;
 }
 const reportText = r => r.map(x => x.t).join('\n');
@@ -934,23 +942,31 @@ async function saveClosing(sh, c) {
   } catch (e) { }
   render();
 }
+const INC_CAT = [['obs', 'ملاحظة'], ['maint', 'صيانة / سلامة'], ['lost', 'مفقودات Lost & Found'], ['injury', 'Code Blue 🔵 إصابة / حالة طبية']];
 function incForm() {
-  const sh = myShift(); S.form = { kind: 'inc', photos: [], status: 'Open', shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '' };
-  const locs = [...new Set((S.cfg.zones || []).flatMap(z => [z.name, ...(z.points || []).map(p => p.name)]))];
+  const sh = myShift(); S.form = { kind: 'inc', cat: 'obs', photos: [], status: 'Open', shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '' };
+  const locs = [...new Set(['Lobby', 'B Level', 'Loading Area', 'Clubhouse', 'Control Room', ...(S.cfg.zones || []).flatMap(z => [z.name, ...(z.points || []).map(p => p.name)])])];
   openSheet(`${head2('ملاحظة / مشكلة جديدة')}
-  <div class="field"><label for="fDesc">وصف المشكلة</label><textarea id="fDesc"></textarea></div>
+  <span class="lbl">النوع</span><div class="chips" id="catChips">${INC_CAT.map(([k, l]) => `<button class="chip ${k === 'obs' ? 'on' : ''}" data-act="fcat" data-v="${k}">${l}</button>`).join('')}</div>
+  <div class="field"><label for="fDesc" id="fDescL">وصف المشكلة</label><textarea id="fDesc"></textarea></div>
   <div class="choice"><div class="field"><label for="fLoc">الموقع</label><input id="fLoc" list="locs"><datalist id="locs">${locs.map(l => `<option value="${esc(l)}">`).join('')}</datalist></div><div class="field"><label for="fVilla">رقم الفيلا / الغرفة</label><input id="fVilla" inputmode="numeric"></div></div>
-  <div class="field"><label for="fDept">القسم المُبلَّغ</label><select id="fDept">${(S.cfg.depts || []).map(d => `<option>${esc(d)}</option>`).join('')}</select></div>
+  <div id="injBox" hidden class="card" style="gap:10px"><b>Code Blue · بيانات المصاب</b>
+   <div class="choice"><div class="field"><label for="iName">اسم المصاب</label><input id="iName"></div><div class="field"><label for="iId">رقمه الوظيفي</label><input id="iId" dir="ltr"></div></div>
+   <div class="field"><label for="iDept">قسمه</label><input id="iDept" list="deptl"><datalist id="deptl">${(S.cfg.depts || []).map(d => `<option value="${esc(d)}">`).join('')}</datalist></div>
+   <div class="field"><label for="iSec">الأمن اللي حضروا</label><input id="iSec" placeholder="مثال: Rayan, Kareem"></div>
+   <div class="field"><label for="iOth">حضر من الأقسام الثانية</label><input id="iOth" placeholder="مثال: Eng – Ahmed, Veshnu"></div></div>
+  <div class="field" id="deptBox"><label for="fDept">القسم المُبلَّغ</label><select id="fDept">${(S.cfg.depts || []).map(d => `<option>${esc(d)}</option>`).join('')}</select></div>
   ${photoField('form', [], 'الصور')}
   <span class="lbl">الحالة</span><div class="chips" id="stChips">${['Open', 'In Progress', 'Closed'].map(s => `<button class="chip ${s === 'Open' ? 'on' : ''}" data-act="fst" data-v="${s}">${s}</button>`).join('')}</div>
-  <div class="field"><label for="fAct">الإجراءات المتخذة</label><textarea id="fAct"></textarea></div>
+  <div class="field"><label for="fAct">الإجراءات المتخذة (إجراء بكل سطر)</label><textarea id="fAct"></textarea></div>
   <span class="mute">المُرسِل: ${esc(S.me)} · ${tm(Date.now())}</span>
   <button class="btn" data-act="inc-save">إرسال</button>`);
 }
 async function saveInc() {
   const f = S.form; const desc = $('#fDesc').value.trim();
   if (!desc) { toast('اكتب وصف المشكلة'); return } if (f.uploading) { toast('انتظر رفع الصور'); return }
-  const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, at: Date.now(), desc, location: $('#fLoc').value.trim(), villa: $('#fVilla').value.trim(), dept: $('#fDept').value, status: f.status, actions: $('#fAct').value.trim(), photos: f.photos, afterPhotos: [] };
+  const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, at: Date.now(), cat: f.cat || 'obs', desc, location: $('#fLoc').value.trim(), villa: $('#fVilla').value.trim(), dept: f.cat === 'injury' ? '' : $('#fDept').value, status: f.status, actions: $('#fAct').value.trim(), photos: f.photos, afterPhotos: [] };
+  if (f.cat === 'injury') { d.inj = { name: $('#iName').value.trim(), id: $('#iId').value.trim(), dept: $('#iDept').value.trim(), sec: $('#iSec').value.trim(), oth: $('#iOth').value.trim() }; if (!d.inj.name) { toast('اكتب اسم المصاب'); return } }
   closeSheet(); try { await W(() => addDoc(collection(db, 'incidents'), d), 'تم الإرسال') } catch (e) { }
 }
 function incDetail(id) {
@@ -1087,7 +1103,7 @@ const A = {
   'end-shift': () => { const sh = myShift(); if (!sh) return; const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
     confirmSheet('إنهاء الشفت؟', sh.role === 'cr' ? 'غرفة التحكم' : `الجولات المنفذة ${n} من ${sh.roundsRequired}.${curRound(sh) ? ' الجولة الجارية بتنتهي.' : ''}${clLeft ? ' باقي ' + clLeft + ' بند في تشييك الإغلاق ما انشيكت.' : ''}`, 'end-shift-ok', 'إنهاء الشفت', `<div class="field"><label for="esHo">بنود تسليم للشفت الجاي (بند بكل سطر، اختياري)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> سلّمت العهدة كاملة</label>' : ''}`) },
   'end-shift-ok': () => endShift(),
-  'new-inc': () => { if (S.cfg) incForm() }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
+  'new-inc': () => { if (S.cfg) incForm() }, fcat: b => { S.form.cat = b.dataset.v; document.querySelectorAll('#catChips .chip').forEach(x => x.classList.toggle('on', x === b)); const inj = b.dataset.v === 'injury'; $('#injBox').hidden = !inj; $('#deptBox').hidden = inj; $('#fDescL').textContent = inj ? 'وش صار (وصف الإصابة)' : b.dataset.v === 'lost' ? 'وش الغرض اللي انلقى' : 'وصف المشكلة' }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
   'new-task': () => { if (S.cfg) taskForm() }, 'task-save': () => saveTask(), task: b => taskDetail(b.dataset.v), 'task-upd': () => updTask(), taskf: b => { S.taskF = b.dataset.v; render() },
   'new-ho': () => hoForm(), 'ho-save': () => saveHo(), 'ho-list': () => hoList(),
   'ho-close': b => { const id = b.dataset.v; W(() => updateDoc(doc(db, 'handovers', id), { status: 'closed', closedBy: S.me, closedAt: Date.now() }), 'تم').then(() => { if (S.sheetOpen) hoList() }).catch(() => { }) },
