@@ -187,7 +187,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '20';
+const APP_V = '21';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -363,7 +363,7 @@ function vStart() {
   <div class="hero"><span class="sub">${new Date().getHours() < 12 ? 'صباح الخير' : 'مساء الخير'}</span><b style="font-size:24px">${esc(S.me)}</b><span class="sub">${esc(fD.format(new Date()))}</span></div>
   <h1 style="font-size:18px">اختر الشفت</h1>
   ${TYPES.map(k => `<button class="opt ${S.pickType === k ? 'on' : ''}" data-act="ptype" data-v="${k}" aria-pressed="${S.pickType === k}"><span style="display:flex;flex-direction:column"><b>${esc(T[k]?.name || k)}</b><span class="mute" dir="ltr" style="text-align:right">${esc(T[k]?.hours || '')}</span></span><span class="dot"></span></button>`).join('')}
-  ${S.pickType !== 'night' ? `<label class="check"><input type="checkbox" id="pBetween" ${S.pickBetween ? 'checked' : ''}> أنا داوم Between (12:00 – 8:00)</label>` : ''}
+  ${S.pickType !== 'night' ? `<label class="check"><input type="checkbox" id="pBetween" ${S.pickBetween ? 'checked' : ''}> دوامي Between (من 12 الظهر إلى 8 المساء)</label>` : ''}
   <span class="lbl">مكانك في الشفت</span>
   <div class="chips"><button class="chip ${S.pickRole === 'patrol' ? 'on' : ''}" data-act="prole" data-v="patrol">دوريات</button><button class="chip ${S.pickRole === 'cr' ? 'on' : ''}" data-act="prole" data-v="cr">غرفة التحكم (CR)</button></div>
   ${S.pickType === 'night' && night.length && S.pickRole === 'patrol' ? `<div class="note">شفت النايت يضيف نقاط إضافية: ${esc(night.join('، '))}</div>` : ''}
