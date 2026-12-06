@@ -5,6 +5,11 @@ service cloud.firestore {
     function verifiedEmail() { return signedIn() && request.auth.token.email != null && request.auth.token.email_verified == true; }
     function isOwner() { return verifiedEmail() && request.auth.token.email == 'baselbadawood17@gmail.com'; }
     function isAdmin() { return isOwner() || (signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))); }
+    function isMgr() {
+      return isOwner() || (signedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('role', 'owner') in ['owner', 'management']);
+    }
     function isStaff() {
       return signedIn()
         && exists(/databases/$(database)/documents/members/$(request.auth.uid))
@@ -14,28 +19,28 @@ service cloud.firestore {
 
     match /admins/{aid} {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == aid);
-      allow write: if isAdmin();
+      allow write: if isMgr();
     }
-    match /secret/{d} { allow read, write: if isAdmin(); }
-    match /blocked/{n} { allow read, write: if isAdmin(); }
+    match /secret/{d} { allow read, write: if isMgr(); }
+    match /blocked/{n} { allow read, write: if isMgr(); }
     match /members/{uid} {
-      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
-      allow write: if isAdmin();
+      allow read: if isMgr() || (signedIn() && request.auth.uid == uid);
+      allow write: if isMgr();
     }
     match /requests/{uid} {
-      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
-      allow create, update: if isAdmin() || (
+      allow read: if isMgr() || (signedIn() && request.auth.uid == uid);
+      allow create, update: if isMgr() || (
         signedIn() && request.auth.uid == uid
         && request.resource.data.status == 'pending'
         && request.resource.data.keys().hasOnly(['name', 'code', 'at', 'status'])
         && request.resource.data.name is string && request.resource.data.name.size() < 40
         && request.resource.data.code is string && request.resource.data.code.size() == 6
       );
-      allow delete: if isAdmin();
+      allow delete: if isMgr();
     }
     match /config/{d} {
       allow read: if canUse();
-      allow write: if isAdmin();
+      allow write: if isMgr();
     }
     match /shifts/{id} { allow read, write: if canUse(); }
     match /incidents/{id} { allow read, write: if canUse(); }
@@ -43,7 +48,7 @@ service cloud.firestore {
     match /handovers/{id} { allow read, write: if canUse(); }
     match /photos/{id} {
       allow read, create: if canUse();
-      allow update, delete: if isAdmin();
+      allow update, delete: if isMgr();
     }
   }
 }

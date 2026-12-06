@@ -1,6 +1,6 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, onSnapshot, collection, query, orderBy, limit, where, writeBatch } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, onSnapshot, arrayUnion, collection, query, orderBy, limit, where, writeBatch } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 /* ================= helpers ================= */
 const $ = s => document.querySelector(s);
@@ -160,7 +160,7 @@ async function ensureSecret() {
 }
 const processing = new Set();
 async function processRequests() {
-  if (!S.isAdmin || !S.secret?.k) return;
+  if (!S.isMgr || !S.secret?.k) return;
   for (const r of S.requests) {
     if (r.status !== 'pending' || processing.has(r.id + r.at)) continue;
     processing.add(r.id + r.at);
@@ -194,7 +194,7 @@ async function boot() {
 }
 
 function onUser(u) {
-  clearSubs(); S.user = u; S.isAdmin = false; S.member = null; S.cfgReady = false;
+  clearSubs(); S.user = u; S.isAdmin = false; S.isMgr = false; S.role = ''; S.member = null; S.cfgReady = false;
   if (!u) { S.mode = 'login'; render(); return }
   if (u.isAnonymous) {
     S.mode = 'login';
@@ -211,10 +211,12 @@ function onUser(u) {
   } else {
     S.mode = 'checking'; render();
     (async () => {
-      let ok = norm(u.email) === 'baselbadawood17@gmail.com' && u.emailVerified, name = u.displayName || u.email;
-      try { const a = await getDoc(doc(db, 'admins', u.uid)); if (a.exists()) { ok = true; name = a.data().name || name } } catch (e) { }
+      let ok = norm(u.email) === 'baselbadawood17@gmail.com' && u.emailVerified, name = u.displayName || u.email, role = 'owner';
+      try { const a = await getDoc(doc(db, 'admins', u.uid)); if (a.exists()) { ok = true; name = a.data().name || name; role = a.data().role || 'owner' } } catch (e) { }
       if (!ok) { S.mode = 'notadmin'; render(); return }
-      S.isAdmin = true; S.me = name; S.mode = 'app'; startData();
+      S.isAdmin = true; S.role = role; S.isMgr = role === 'owner' || role === 'management'; S.me = name; S.mode = 'app';
+      if (role === 'management') { S.view = ['sup', 'code'].includes(S.view) ? S.view : 'sup'; if (!['assign', 'mgmt', 'issues', 'board', 'report', 'arch', 'perf', 'staff', 'settings'].includes(S.sup)) S.sup = 'mgmt' }
+      startData();
     })();
   }
 }
@@ -224,11 +226,11 @@ function startData() {
   clearData();
   const sub = (q, fn) => dataSubs.push(onSnapshot(q, fn, e => console.warn(e)));
   sub(doc(db, 'config', 'main'), s => { S.cfg = s.exists() ? s.data() : null; S.cfgReady = true; rer() });
-  sub(query(collection(db, 'shifts'), orderBy('startAt', 'desc'), limit(300)), s => { S.shifts = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
-  sub(query(collection(db, 'incidents'), orderBy('at', 'desc'), limit(300)), s => { S.incidents = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
+  sub(query(collection(db, 'shifts'), orderBy('startAt', 'desc'), limit(800)), s => { S.shifts = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
+  sub(query(collection(db, 'incidents'), orderBy('at', 'desc'), limit(600)), s => { S.incidents = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
   sub(query(collection(db, 'tasks'), orderBy('startAt', 'desc'), limit(300)), s => { S.tasks = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
   sub(query(collection(db, 'handovers'), orderBy('at', 'desc'), limit(300)), s => { S.handovers = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
-  if (S.isAdmin) {
+  if (S.isMgr) {
     sub(collection(db, 'members'), s => { S.members = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
     sub(collection(db, 'blocked'), s => { S.blocked = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
     sub(collection(db, 'admins'), s => { S.admins = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
@@ -250,15 +252,18 @@ function render() {
   else if (S.view === 'inc') body = vInc();
   else if (S.view === 'task') body = vTask();
   else if (S.view === 'sup' && S.isAdmin) body = vSup();
-  else if (S.view === 'code' && S.isAdmin) body = vCode();
+  else if (S.view === 'code' && S.isMgr) body = vCode();
+  else if (S.role === 'management') body = vSup();
   else body = vShift();
-  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${S.isAdmin ? '<span class="pill mute">مسؤول</span>' : ''}<button class="btn2" data-act="logout-ask" style="min-height:36px;padding:0 10px;font-size:13px">خروج</button></div></div></header><main>${body}</main><nav class="tabs" aria-label="الأقسام"><div class="in" id="tabs"></div></nav>`;
+  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${S.role === 'management' ? '<span class="pill" style="background:#B8934F;color:#141414">الإدارة</span>' : S.role === 'supervisor' ? '<span class="pill mute">مشرف</span>' : S.isAdmin ? '<span class="pill mute">مسؤول</span>' : ''}<button class="btn2" data-act="logout-ask" style="min-height:36px;padding:0 10px;font-size:13px">خروج</button></div></div></header><main>${body}</main><nav class="tabs" aria-label="الأقسام"><div class="in" id="tabs"></div></nav>`;
   renderNav(); hydrate();
 }
 function renderNav() {
   const el = $('#tabs'); if (!el) return;
-  const t = [['shift', 'الشفت', IC.shield], ['inc', 'الملاحظات', IC.flag], ['task', 'المهام', IC.list]];
-  if (S.isAdmin) t.push(['sup', 'المشرف', IC.grid], ['code', 'الرمز', IC.key]);
+  let t = [['shift', 'الشفت', IC.shield], ['inc', 'الملاحظات', IC.flag], ['task', 'المهام', IC.list]];
+  if (S.role === 'management') t = [['sup', 'الإدارة', IC.grid], ['code', 'الرمز', IC.key]];
+  else if (S.isMgr) t.push(['sup', 'الإدارة', IC.grid], ['code', 'الرمز', IC.key]);
+  else if (S.isAdmin) t.push(['sup', 'المشرف', IC.grid]);
   el.innerHTML = t.map(([v, l, i]) => `<button data-act="go" data-v="${v}" class="${S.view === v ? 'on' : ''}" aria-current="${S.view === v ? 'page' : 'false'}">${i}<span>${l}</span></button>`).join('');
 }
 const loginShell = inner => `<div class="login"><div class="frame"><div class="mark"><div class="rule"><i></i>${SHIELD(46)}<i></i></div><h1 class="wordmark serif">LOSS PREVENTION</h1></div><div style="display:flex;flex-direction:column;gap:14px;flex:1">${inner}</div></div></div>`;
@@ -300,7 +305,7 @@ async function addAdmin() {
   try {
     const sec = initializeApp(fbCfg, 'sec' + Date.now()); const sa = getAuth(sec);
     const cred = await createUserWithEmailAndPassword(sa, idEmail(id), pw);
-    await setDoc(doc(db, 'admins', cred.user.uid), { name: n, empId: id, at: Date.now(), by: S.me });
+    await setDoc(doc(db, 'admins', cred.user.uid), { name: n, empId: id, role: $('#admRole').value, at: Date.now(), by: S.me });
     await signOut(sa); toast('تمت إضافة ' + n);
     $('#admName').value = ''; $('#admId').value = ''; $('#admPw').value = '';
   } catch (e) { console.error(e); toast(e && e.code === 'auth/email-already-in-use' ? 'هذا الرقم الوظيفي مسجل من قبل' : 'تعذر الإضافة') }
@@ -369,6 +374,7 @@ function vRound(sh) {
   if (r) h += `<div class="row" style="align-items:flex-end"><div style="display:flex;flex-direction:column"><span class="sub" id="tl">${left < 0 ? 'تجاوزت الوقت المحدد' : 'الوقت المتبقي للجولة'}</span><span class="big" data-deadline="${r.startAt + sh.minutes * 60000}" style="${left < 0 ? 'color:#E9C77B' : ''}">${mmss(left)}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end"><b style="font-size:26px">${done} / ${Pp.length}</b><span class="sub">نقطة مكتملة</span></div></div><div class="bar"><i style="width:${pct}%"></i></div>`;
   else h += `<b style="font-size:20px">${n >= sh.roundsRequired ? 'أكملت كل الجولات المطلوبة' : 'لا توجد جولة جارية'}</b><span class="sub">الجولات المنتهية: ${n} من ${sh.roundsRequired}</span>`;
   h += `</div>`;
+  const AS = myAssigned(); if (AS.length) h += `<button class="item" data-act="go" data-v="task"><span class="tx"><b>مهام من الإدارة</b><span class="mute">اضغط للعرض</span></span><span class="pill warn">${AS.length}</span></button>`;
   if (H.length) h += `<button class="item" data-act="ho-list"><span class="tx"><b>بنود التسليم المفتوحة</b><span class="mute">اضغط للعرض</span></span><span class="pill bad">${H.length}</span></button>`;
   if (r) {
     h += `<h2 style="font-size:16px">المناطق</h2><div class="list">` + (sh.zones || []).map(z => {
@@ -414,11 +420,13 @@ function vInc() {
   <div class="chips">${[['open', 'المفتوحة'], ['closed', 'المغلقة'], ['mine', 'حقي'], ['all', 'الكل']].map(([k, l]) => `<button class="chip ${S.incF === k ? 'on' : ''}" data-act="incf" data-v="${k}">${l}</button>`).join('')}</div>
   <div class="list">${L.length ? L.map(incCard).join('') : '<div class="empty">ما فيه ملاحظات هنا</div>'}</div></div>`;
 }
-const taskCard = t => `<button class="item" data-act="task" data-v="${esc(t.id)}"><span class="tx"><b>${esc(t.type)}</b><span class="mute">${esc(t.location || '')}</span><span class="mute">${esc(t.staff)} · ${tm(t.startAt)} – ${t.endAt ? tm(t.endAt) : 'جارية'}</span></span>${pill(t.status)}</button>`;
+const taskCard = t => `<button class="item" data-act="task" data-v="${esc(t.id)}"><span class="tx"><b>${esc(t.type)}${t.urgent && t.status !== 'Completed' ? ' <span class="pill bad">عاجل</span>' : ''}</b>${t.assignedBy ? `<span class="mute">تكليف من ${esc(t.assignedBy)}${t.due ? ' · الموعد ' + esc(t.due.replace('T', ' ')) : ''}</span>` : ''}<span class="mute">${esc(t.location || '')}</span><span class="mute">${esc(t.staff)} · ${tm(t.startAt)} – ${t.endAt ? tm(t.endAt) : 'جارية'}</span></span>${pill(t.status)}</button>`;
 function vTask() {
   const F = { mine: x => x.staff === S.me, open: x => x.status !== 'Completed', all: () => true };
   const L = S.tasks.filter(F[S.taskF] || F.all).slice(0, 80);
+  const AS = myAssigned();
   return `<div class="wrap"><div class="row"><h1 style="font-size:20px">المهام</h1><button class="btn" style="min-height:44px" data-act="new-task">+ مهمة</button></div>
+  ${AS.length ? `<h2 style="font-size:16px">مكلّف فيها من الإدارة</h2><div class="list">${AS.map(taskCard).join('')}</div><h2 style="font-size:16px">كل المهام</h2>` : ''}
   <div class="chips">${[['mine', 'مهامي'], ['open', 'الجارية'], ['all', 'الكل']].map(([k, l]) => `<button class="chip ${S.taskF === k ? 'on' : ''}" data-act="taskf" data-v="${k}">${l}</button>`).join('')}</div>
   <div class="list">${L.length ? L.map(taskCard).join('') : '<div class="empty">ما فيه مهام هنا</div>'}</div></div>`;
 }
@@ -445,11 +453,94 @@ function supFilters() {
 }
 function vSup() {
   if (!S.cfg) return cfgMissing();
-  const tabs = [['board', 'اللوحة'], ['report', 'التقرير'], ['staff', 'الموظفين'], ['settings', 'الإعدادات']];
+  const tabs = S.isMgr ? [['mgmt', 'الملخص'], ['issues', 'المشاكل'], ['assign', 'تكليف المهام'], ['board', 'لوحة الشفت'], ['report', 'التقرير'], ['arch', 'الأرشيف'], ['perf', 'الأداء'], ['staff', 'الموظفين'], ['settings', 'الإعدادات']] : [['board', 'لوحة الشفت'], ['report', 'التقرير'], ['arch', 'الأرشيف']];
+  if (!tabs.some(t => t[0] === S.sup)) S.sup = tabs[0][0];
   const head = `<div class="subtabs">${tabs.map(([k, l]) => `<button class="chip ${S.sup === k ? 'on' : ''}" data-act="sup" data-v="${k}">${l}</button>`).join('')}</div>`;
-  let b;
-  if (S.sup === 'report') b = vReport(); else if (S.sup === 'staff') b = vStaff(); else if (S.sup === 'settings') b = vSettingsHint(); else b = vBoard();
-  return `<div class="wrap wide">${head}${b}</div>`;
+  const V = { assign: vAssign, mgmt: vMgmt, issues: vIssues, board: vBoard, report: vReport, arch: vArch, perf: vPerf, staff: vStaff, settings: vSettingsHint };
+  return `<div class="wrap wide">${head}${(V[S.sup] || vBoard)()}</div>`;
+}
+
+/* ---------- management ---------- */
+const cutoffDay = () => { const d = new Date(); d.setDate(d.getDate() - (S.range === 'month' ? 30 : 7)); return dayStr(d) };
+function rangeChips() { return `<div class="chips">${[['week', 'آخر 7 أيام'], ['month', 'آخر 30 يوم']].map(([k, l]) => `<button class="chip ${(S.range || 'week') === k ? 'on' : ''}" data-act="range" data-v="${k}">${l}</button>`).join('')}</div>` }
+function liveAlerts() {
+  const out = [];
+  for (const s of S.shifts.filter(x => !x.endAt)) {
+    if (s.role === 'cr') { if (s.cr?.code === 'red') out.push({ t: 'Code Red · غرفة التحكم · ' + s.staff, c: 'bad' }); else if (s.cr?.code === 'yellow') out.push({ t: 'Code Yellow · غرفة التحكم · ' + s.staff, c: 'warn' }); continue }
+    const r = curRound(s); if (r && rStat(s, r) === 'overdue') out.push({ t: 'الجولة ' + r.n + ' متأخرة · ' + s.staff, c: 'warn', v: '+' + Math.round((Date.now() - r.startAt - s.minutes * 60000) / 60000) + ' د' });
+    const last = {}; for (const p of pts(s)) { if (p.kind !== 'pantry') continue; for (const rr of s.rounds || []) { const c = s.checks?.[key(rr.n, p.id)]; if (c && (!last[p.id] || c.at > last[p.id].c.at)) last[p.id] = { p, c } } }
+    for (const k in last) if (!last[k].c.ok) out.push({ t: last[k].p.name + ' مفتوح · ' + s.staff, c: 'bad', v: tm(last[k].c.at) });
+  }
+  return out;
+}
+function rangeStats() {
+  const cut = cutoffDay(); const SH = S.shifts.filter(s => s.date >= cut && s.role !== 'cr');
+  let ended = 0, onTime = 0, chk = 0, exp = 0; const byType = {};
+  for (const s of SH) { const Pn = pts(s).length; for (const r of s.rounds || []) { if (r.status === 'active') continue; ended++; const ok = r.status === 'completed'; if (ok) onTime++; exp += Pn; chk += doneIn(s, r.n); const b = byType[s.type] || (byType[s.type] = { e: 0, o: 0 }); b.e++; if (ok) b.o++ } }
+  return { SH, ended, onTime, chk, exp, byType, cut };
+}
+function vMgmt() {
+  const A2 = liveAlerts(); const st = rangeStats(); const T = S.cfg.shiftTypes || {};
+  const openInc = S.incidents.filter(i => i.status !== 'Closed').length; const openHo = openHandovers().length;
+  const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
+  return `<div class="row"><h1 style="font-size:22px">ملخص القسم</h1>${rangeChips()}</div>
+  <div class="hero" style="gap:8px"><span class="sub">تنبيهات الحين</span>${A2.length ? A2.map(a => `<div class="row" style="flex-wrap:nowrap"><span>${esc(a.t)}</span>${a.v ? `<span class="pill ${a.c}">${esc(a.v)}</span>` : `<span class="pill ${a.c}">!</span>`}</div>`).join('') : '<span>لا يوجد تنبيهات</span>'}</div>
+  <div class="kpis"><div class="kpi"><span>جولات في وقتها</span><b>${pct(st.onTime, st.ended)}</b></div><div class="kpi"><span>تغطية النقاط</span><b>${pct(st.chk, st.exp)}</b></div><div class="kpi"><span>مشاكل مفتوحة</span><b style="color:${openInc ? 'var(--bad)' : 'inherit'}">${openInc}</b></div><div class="kpi"><span>بنود تسليم مفتوحة</span><b>${openHo}</b></div></div>
+  <section class="card"><h2 style="font-size:16px">الجولات في وقتها حسب الشفت</h2>${TYPES.map(k => { const b = st.byType[k]; const v = b && b.e ? Math.round(b.o / b.e * 100) : null; return `<div style="display:flex;align-items:center;gap:10px"><span style="width:110px;font-size:13px;flex:none">${esc(T[k]?.name || k)}</span><div style="flex:1;height:10px;background:#EFE8DB"><div style="height:10px;width:${v || 0}%;background:${v != null && v < 80 ? '#B7791F' : '#B8934F'}"></div></div><span style="width:44px;font-size:13px;font-weight:600;flex:none;text-align:left">${v == null ? '—' : v + '%'}</span></div>` }).join('')}<span class="mute">${st.ended} جولة منتهية في الفترة</span></section>
+  <button class="btn" data-act="sup" data-v="issues">متابعة المشاكل</button>`;
+}
+function vIssues() {
+  const open = S.incidents.filter(i => i.status !== 'Closed');
+  const depts = [...new Set(open.map(i => i.dept || 'Other'))];
+  const f = S.issDept || 'all'; const L = open.filter(i => f === 'all' || (i.dept || 'Other') === f);
+  const days = i => Math.floor((Date.now() - i.at) / 86400000);
+  return `<h1 style="font-size:22px">متابعة المشاكل المفتوحة</h1>
+  <div class="chips"><button class="chip ${f === 'all' ? 'on' : ''}" data-act="issd" data-v="all">الكل ${open.length}</button>${depts.map(d => `<button class="chip ${f === d ? 'on' : ''}" data-act="issd" data-v="${esc(d)}">${esc(d)} ${open.filter(i => (i.dept || 'Other') === d).length}</button>`).join('')}</div>
+  <div class="list">${L.length ? L.map(i => { const d = days(i); return `<div class="card" style="gap:8px"><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><b style="font-size:15px">${esc(i.desc)}</b><span class="pill ${d >= 3 ? 'bad' : d >= 1 ? 'warn' : 'ok'}">${d ? 'مفتوحة ' + d + ' يوم' : 'اليوم'}</span></div><span class="mute" style="font-size:12px">${esc(i.staff)} · ${esc(i.location || '')} · مبلَّغ ${esc(i.dept || '—')} · ${pill(i.status)}</span>${(i.notes || []).map(n => `<span class="mute" style="font-size:12px">• ${esc(n.by)}: ${esc(n.text)}</span>`).join('')}<div class="grid3"><button class="btn2" data-act="inc" data-v="${esc(i.id)}">التفاصيل</button><button class="btn2" data-act="inc-note" data-v="${esc(i.id)}">إضافة ملاحظة</button><button class="btn" style="min-height:46px" data-act="inc-close" data-v="${esc(i.id)}">إغلاق</button></div></div>` }).join('') : '<div class="empty">ما فيه مشاكل مفتوحة</div>'}</div>`;
+}
+const myAssigned = () => S.tasks.filter(t => t.assignedBy && t.status !== 'Completed' && (t.assignedTo === S.me || t.assignedTo === 'ALL'));
+function vAssign() {
+  const L = S.tasks.filter(t => t.assignedBy);
+  const open = L.filter(t => t.status !== 'Completed'), done = L.filter(t => t.status === 'Completed').slice(0, 30);
+  const card = t => `<button class="item" data-act="task" data-v="${esc(t.id)}"><span class="tx"><b>${esc(t.type)}${t.urgent ? ' <span class="pill bad">عاجل</span>' : ''}</b><span class="mute">إلى: ${esc(t.assignedTo === 'ALL' ? 'كل الموظفين' : t.assignedTo)} · ${esc(t.location || '')}</span><span class="mute">${esc(t.assignedBy)} · ${tm(t.startAt)}${t.due ? ' · الموعد ' + esc(t.due.replace('T', ' ')) : ''}${t.doneBy ? ' · نفّذها ' + esc(t.doneBy) : ''}</span></span>${pill(t.status)}</button>`;
+  return `<div class="row"><h1 style="font-size:22px">تكليف المهام</h1><button class="btn gold" style="min-height:44px" data-act="assign-new">+ تكليف مهمة</button></div>
+  <h2 style="font-size:16px">قيد التنفيذ (${open.length})</h2><div class="list">${open.length ? open.map(card).join('') : '<div class="empty">لا يوجد</div>'}</div>
+  <h2 style="font-size:16px">المنتهية</h2><div class="list">${done.length ? done.map(card).join('') : '<div class="empty">لا يوجد</div>'}</div>`;
+}
+function assignForm() {
+  S.form = { kind: 'assign', photos: [] };
+  openSheet(`${head2('تكليف مهمة')}
+  <div class="field"><label for="asTo">إلى</label><select id="asTo"><option value="ALL">كل الموظفين (أول واحد يستلمها)</option>${(S.cfg.staff || []).map(n => `<option>${esc(n)}</option>`).join('')}</select></div>
+  <div class="field"><label for="asType">نوع المهمة</label><select id="asType">${(S.cfg.taskTypes || []).map(t => `<option>${esc(t)}</option>`).join('')}</select></div>
+  <div class="field"><label for="asLoc">الموقع</label><input id="asLoc"></div>
+  <div class="field"><label for="asNote">التفاصيل</label><textarea id="asNote"></textarea></div>
+  <div class="field"><label for="asDue">الموعد (اختياري)</label><input id="asDue" type="datetime-local"></div>
+  <label class="check"><input type="checkbox" id="asUrg"> عاجلة</label>
+  ${photoField('form', [], 'صور (اختياري)')}
+  <button class="btn" data-act="assign-save">إرسال التكليف</button>`);
+}
+async function saveAssign() {
+  const f = S.form; if (f.uploading) { toast('انتظر رفع الصور'); return }
+  const d = { assignedTo: $('#asTo').value, assignedBy: S.me, type: $('#asType').value, location: $('#asLoc').value.trim(), notes: $('#asNote').value.trim(), due: $('#asDue').value || '', urgent: $('#asUrg').checked, photos: f.photos, startAt: Date.now(), endAt: null, status: 'Pending', date: dayStr(new Date()), shiftId: null };
+  d.staff = d.assignedTo === 'ALL' ? 'كل الموظفين' : d.assignedTo;
+  closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'تم إرسال التكليف') } catch (e) { }
+}
+function vPerf() {
+  const cut = cutoffDay(); const m = new Map();
+  const g = n => m.get(n) || (m.set(n, { n, e: 0, o: 0, inc: 0, tsk: 0 }), m.get(n));
+  for (const s of S.shifts.filter(x => x.date >= cut && x.role !== 'cr')) for (const r of s.rounds || []) { if (r.status === 'active') continue; const o = g(s.staff); o.e++; if (r.status === 'completed') o.o++ }
+  for (const i of S.incidents.filter(x => (x.date || '') >= cut)) g(i.staff).inc++;
+  for (const t of S.tasks.filter(x => (x.date || '') >= cut)) g(t.staff).tsk++;
+  const L = [...m.values()].sort((a, b) => (b.e ? b.o / b.e : -1) - (a.e ? a.o / a.e : -1));
+  return `<div class="row"><h1 style="font-size:22px">أداء الموظفين</h1>${rangeChips()}</div>
+  <div class="list">${L.length ? L.map(o => { const v = o.e ? Math.round(o.o / o.e * 100) : null; return `<div class="card" style="gap:6px"><div class="row"><b>${esc(o.n)}</b><b>${v == null ? '—' : v + '%'}</b></div><div style="height:6px;background:#EFE8DB"><div style="height:6px;width:${v || 0}%;background:${v != null && v < 80 ? '#B7791F' : '#B8934F'}"></div></div><span class="mute" style="font-size:12px">${o.e} جولة · ${o.inc} ملاحظة · ${o.tsk} مهمة</span></div>` }).join('') : '<div class="empty">ما فيه بيانات في الفترة</div>'}</div>`;
+}
+function vArch() {
+  const T = S.cfg.shiftTypes || {}; const m = new Map();
+  for (const s of S.shifts) { const k = s.date + '|' + s.type; if (!m.has(k)) m.set(k, { date: s.date, type: s.type, names: new Set() }); m.get(k).names.add(s.staff) }
+  const L = [...m.values()].sort((a, b) => b.date.localeCompare(a.date) || TYPES.indexOf(b.type) - TYPES.indexOf(a.type));
+  return `<h1 style="font-size:22px">أرشيف التقارير</h1>
+  <div class="list">${L.length ? L.map(g => `<div class="item"><span class="tx"><b>${esc(T[g.type]?.name || g.type)}</b><span class="mute">${esc(fDay(g.date))} · ${esc([...g.names].join('، '))}</span></span><button class="btn2" data-act="arch-view" data-d="${esc(g.date)}" data-t="${esc(g.type)}">عرض</button><button class="btn2" style="border-color:var(--gold);color:var(--goldInk)" data-act="arch-pdf" data-d="${esc(g.date)}" data-t="${esc(g.type)}">PDF</button></div>`).join('') : '<div class="empty">ما فيه تقارير بعد</div>'}</div>`;
 }
 function vBoard() {
   const { G, inc, tsk, hov } = group(); const T = S.cfg.shiftTypes || {};
@@ -578,8 +669,8 @@ function vStaff() {
   <div class="list">${names.length ? names.map(n => { const ms = byName.get(n); const act = ms.filter(m => m.active); const blk = S.blocked.some(b => b.id === norm(n)); return `<div class="item"><span class="badge mute">${esc(n.slice(0, 1))}</span><span class="tx"><b>${esc(n)}</b><span class="mute">${act.length ? act.length + ' جهاز · دخل ' + tm(act[0].joinedAt) + ' ' + fD.format(new Date(act[0].joinedAt)) : 'لا يوجد جهاز فعّال'}</span></span>${blk ? '<span class="pill mute">مطرود</span>' : `<button class="btn2 btn-bad" data-act="kick" data-v="${esc(n)}">طرد</button>`}</div>` }).join('') : '<div class="empty">ما أحد سجل دخول بعد</div>'}</div>
   ${S.blocked.length ? `<h2 style="font-size:17px">المطرودين</h2><div class="list">${S.blocked.map(b => `<div class="item"><span class="tx"><b>${esc(b.name || b.id)}</b><span class="mute">طرده ${esc(b.by || '')} · ${tm(b.at)}</span></span><button class="btn2" data-act="unblock" data-v="${esc(b.id)}">إرجاع</button></div>`).join('')}</div>` : ''}
   <h2 style="font-size:17px">المسؤولين</h2>
-  <div class="list">${S.admins.filter(a => a.empId).map(a => `<div class="item"><span class="tx"><b>${esc(a.name || '')}</b><span class="mute" dir="ltr" style="text-align:right">ID ${esc(a.empId)}</span></span>${a.id !== S.user?.uid ? `<button class="btn2 btn-bad" data-act="adm-del" data-v="${esc(a.id)}">حذف</button>` : '<span class="pill mute">أنت</span>'}</div>`).join('') || '<div class="empty">لا يوجد</div>'}</div>
-  ${owner ? `<div class="card"><b>إضافة مسؤول</b><span class="mute">يدخل من "دخول المسؤول" برقمه الوظيفي والرقم السري.</span><div class="field"><label for="admName">الاسم</label><input id="admName" placeholder="Mr. Mohammed"></div><div class="field"><label for="admId">الرقم الوظيفي (ID)</label><input id="admId" inputmode="numeric" dir="ltr"></div><div class="field"><label for="admPw">الرقم السري (6 خانات أو أكثر)</label><input id="admPw" type="password" dir="ltr" autocomplete="new-password"></div><button class="btn" data-act="adm-add">إضافة</button></div>` : ''}
+  <div class="list">${S.admins.filter(a => a.empId).map(a => `<div class="item"><span class="tx"><b>${esc(a.name || '')}</b><span class="mute"><span dir="ltr">ID ${esc(a.empId)}</span> · ${a.role === 'management' ? 'الإدارة' : a.role === 'supervisor' ? 'مشرف' : 'مسؤول كامل'}</span></span>${a.id !== S.user?.uid ? `<button class="btn2 btn-bad" data-act="adm-del" data-v="${esc(a.id)}">حذف</button>` : '<span class="pill mute">أنت</span>'}</div>`).join('') || '<div class="empty">لا يوجد</div>'}</div>
+  ${owner ? `<div class="card"><b>إضافة مسؤول</b><span class="mute">يدخل من "دخول المسؤول" برقمه الوظيفي والرقم السري.</span><div class="field"><label for="admName">الاسم</label><input id="admName" placeholder="Mr. Mohammed"></div><div class="field"><label for="admId">الرقم الوظيفي (ID)</label><input id="admId" inputmode="numeric" dir="ltr"></div><div class="field"><label for="admRole">الصلاحية</label><select id="admRole"><option value="management">الإدارة (مثل مستر محمد ومستر تركي)</option><option value="supervisor">مشرف (لوحة الشفت والتقارير بس)</option><option value="owner">مسؤول كامل</option></select></div><div class="field"><label for="admPw">الرقم السري (6 خانات أو أكثر)</label><input id="admPw" type="password" dir="ltr" autocomplete="new-password"></div><button class="btn" data-act="adm-add">إضافة</button></div>` : ''}
   <button class="btn2" data-act="logout">تسجيل خروج</button>`;
 }
 async function kick(name) {
@@ -677,6 +768,7 @@ function incDetail(id) {
   ${i.photos?.length ? `<span class="lbl">صور المشكلة</span><div class="photos">${i.photos.map(p => imgTag(p)).join('')}</div>` : ''}
   <span class="lbl">الحالة</span><div class="chips" id="stChips">${['Open', 'In Progress', 'Closed'].map(s => `<button class="chip ${s === i.status ? 'on' : ''}" data-act="fst" data-v="${s}">${s}</button>`).join('')}</div>
   <div class="field"><label for="fAct">الإجراءات المتخذة</label><textarea id="fAct">${esc(i.actions || '')}</textarea></div>
+  ${(i.notes || []).length ? `<span class="lbl">ملاحظات المتابعة</span>${i.notes.map(n => `<span class="mute">• ${esc(n.by)} · ${tm(n.at)}: ${esc(n.text)}</span>`).join('')}` : ''}
   ${photoField('after', S.form.after, 'صور بعد المعالجة')}
   <button class="btn" data-act="inc-upd">حفظ</button>`);
 }
@@ -695,13 +787,13 @@ function taskDetail(id) {
   const t = S.tasks.find(x => x.id === id); if (!t) return;
   S.form = { kind: 'taskEdit', id, status: t.status, photos: [...(t.photos || [])] };
   openSheet(`${head2(esc(t.type))}
-  <div class="card" style="gap:4px"><span><b>الموظف:</b> ${esc(t.staff)}</span><span><b>الموقع:</b> ${esc(t.location || '—')}</span><span><b>الوقت:</b> ${tm(t.startAt)} – ${t.endAt ? tm(t.endAt) : 'جارية'}</span></div>
+  <div class="card" style="gap:4px">${t.assignedBy ? `<span><b>تكليف من:</b> ${esc(t.assignedBy)}${t.due ? ' · الموعد ' + esc(t.due.replace('T', ' ')) : ''}</span>` : ''}<span><b>الموظف:</b> ${esc(t.staff)}</span><span><b>الموقع:</b> ${esc(t.location || '—')}</span><span><b>الوقت:</b> ${tm(t.startAt)} – ${t.endAt ? tm(t.endAt) : 'جارية'}</span></div>
   <span class="lbl">الحالة</span><div class="chips" id="stChips">${['Pending', 'In Progress', 'Completed'].map(s => `<button class="chip ${s === t.status ? 'on' : ''}" data-act="fst" data-v="${s}">${s}</button>`).join('')}</div>
   <div class="field"><label for="tNote">ملاحظات</label><textarea id="tNote">${esc(t.notes || '')}</textarea></div>
   ${photoField('form', S.form.photos, 'الصور')}
   <button class="btn" data-act="task-upd">حفظ</button>`);
 }
-async function updTask() { const f = S.form; if (f.uploading) { toast('انتظر رفع الصور'); return } const t = S.tasks.find(x => x.id === f.id); const d = { status: f.status, notes: $('#tNote').value.trim(), photos: f.photos }; if (f.status === 'Completed' && !t?.endAt) d.endAt = Date.now(); if (f.status !== 'Completed') d.endAt = null; closeSheet(); try { await W(() => updateDoc(doc(db, 'tasks', f.id), d), 'تم الحفظ') } catch (e) { } }
+async function updTask() { const f = S.form; if (f.uploading) { toast('انتظر رفع الصور'); return } const t = S.tasks.find(x => x.id === f.id); const d = { status: f.status, notes: $('#tNote').value.trim(), photos: f.photos }; if (f.status === 'Completed' && !t?.endAt) d.endAt = Date.now(); if (f.status !== 'Completed') d.endAt = null; if (t?.assignedBy && f.status !== 'Pending' && !S.isMgr) { const sh = myShift(); if (sh && !t.shiftId) { d.shiftId = sh.id; d.date = sh.date; d.shiftType = sh.type } if (t.assignedTo === 'ALL') d.staff = S.me; if (f.status === 'Completed') d.doneBy = S.me } closeSheet(); try { await W(() => updateDoc(doc(db, 'tasks', f.id), d), 'تم الحفظ') } catch (e) { } }
 function hoForm() { openSheet(`${head2('بند تسليم للشفت الجاي')}<div class="field"><label for="hoText">وش يحتاج متابعة؟</label><textarea id="hoText" placeholder="مثال: سيف غرفة 114 يحتاج فك ترميز، يُبلّغ RSG"></textarea></div><button class="btn" data-act="ho-save">إضافة</button>`) }
 async function saveHo() { const sh = myShift(); const text = $('#hoText').value.trim(); if (!text) { toast('اكتب البند'); return } closeSheet(); try { await W(() => addDoc(collection(db, 'handovers'), { text, by: S.me, at: Date.now(), shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '', status: 'open' }), 'تمت الإضافة') } catch (e) { } }
 function hoList() { const H = openHandovers(); openSheet(`${head2('بنود التسليم المفتوحة')}${H.length ? H.map(hoCard).join('') : '<div class="empty">لا يوجد</div>'}`) }
@@ -787,6 +879,14 @@ const A = {
   crlog: () => { const sh = myShift(); const t = $('#crText').value.trim(); if (!sh || !t) return; W(() => updateDoc(doc(db, 'shifts', sh.id), { 'cr.log': [...(sh.cr?.log || []), { at: Date.now(), text: t, by: S.me }] }), 'تمت الإضافة').catch(() => { }) },
   crlobby: () => { const sh = myShift(); if (!sh) return; const lb = {}; for (const k of ['occ', 'rooms', 'inh', 'arr', 'dep']) { const v = $('#lb-' + k).value.trim(); if (v !== '') lb[k] = v } W(() => updateDoc(doc(db, 'shifts', sh.id), { 'cr.lobby': lb }), 'تم الحفظ').catch(() => { }) },
   close: () => closeSheet(),
+  'assign-new': () => assignForm(), 'assign-save': () => saveAssign(),
+  range: b => { S.range = b.dataset.v; render() },
+  issd: b => { S.issDept = b.dataset.v; render() },
+  'inc-note': b => { S.form = { kind: 'note', id: b.dataset.v }; openSheet(`${head2('ملاحظة متابعة')}<div class="field"><label for="ntText">الملاحظة</label><textarea id="ntText"></textarea></div><button class="btn" data-act="note-save">حفظ</button>`) },
+  'note-save': () => { const id = S.form?.id; const t = $('#ntText').value.trim(); if (!t) { toast('اكتب الملاحظة'); return } closeSheet(); W(() => updateDoc(doc(db, 'incidents', id), { notes: arrayUnion({ at: Date.now(), by: S.me, text: t }) }), 'تم الحفظ').catch(() => { }) },
+  'inc-close': b => W(() => updateDoc(doc(db, 'incidents', b.dataset.v), { status: 'Closed', closedBy: S.me, closedAt: Date.now(), updatedAt: Date.now() }), 'تم إغلاق المشكلة').catch(() => { }),
+  'arch-view': b => { S.supDate = b.dataset.d; S.supType = b.dataset.t; S.sup = 'report'; render(); scrollTo(0, 0) },
+  'arch-pdf': b => { S.supDate = b.dataset.d; S.supType = b.dataset.t; makePdf(b) },
   sup: b => { S.sup = b.dataset.v; S.view = 'sup'; render(); scrollTo(0, 0) },
   settings: () => openSettings(),
   zadd: () => { S.form.cfg = readSettings(); S.form.cfg.zones.push({ id: 'z' + uid(), name: '', kind: 'normal', points: [] }); drawSettings(); const l = document.querySelectorAll('#zl .zn'); l[l.length - 1]?.focus() },
