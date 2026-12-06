@@ -187,7 +187,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '18';
+const APP_V = '19';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -381,7 +381,18 @@ function vHandoverIn() {
 }
 const hoCard = h => `<div class="card" style="gap:8px"><b style="font-size:15px">${esc(h.text)}</b><span class="mute" style="font-size:12px">${esc(h.by)} · ${esc(S.cfg?.shiftTypes?.[h.type]?.label || '')} · ${tm(h.at)} · ${esc(h.date ? fDay(h.date) : '')}</span>${h.status === 'open' ? `<button class="btn2" data-act="ho-close" data-v="${esc(h.id)}" style="background:var(--okBg);color:var(--okInk);border-color:var(--okBg)">تم الحل</button>` : `<span class="mute" style="font-size:12px">تم الحل: ${esc(h.closedBy || '')} · ${tm(h.closedAt)}</span>`}</div>`;
 
+function shiftEnd(sh) {
+  const p = String(sh.hours || '').split(/[–-]/).pop().trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i); if (!p) return null;
+  let h = +p[1] % 12; if ((p[3] || '').toUpperCase() === 'PM') h += 12;
+  const d = new Date(sh.startAt); d.setHours(h, +p[2], 0, 0); if (d.getTime() <= sh.startAt) d.setDate(d.getDate() + 1);
+  return d.getTime();
+}
+const hhmm = ms => { if (ms <= 0) return 'انتهى الدوام'; const m = Math.ceil(ms / 60000); return Math.floor(m / 60) + ' ساعة و ' + (m % 60) + ' دقيقة' };
 function shiftHead(sh, extra) {
+  const e = shiftEnd(sh);
+  return `<div class="row"><span class="sub">${esc(({ am: 'شفت الصباح', between: 'شفت Between', pm: 'شفت PM', night: 'شفت النايت' })[sh.type] || sh.typeLabel)}${sh.between ? ' (Between)' : ''} · بدأ الساعة ${tm(sh.startAt)}</span>${extra || ''}</div>${e ? `<div class="row"><span class="sub">باقي على نهاية الدوام</span><b data-shend="${e}">${hhmm(e - Date.now())}</b></div>` : ''}`;
+}
+function shiftHeadOld(sh, extra) {
   return `<div class="row"><span class="sub">${esc(({ am: 'شفت الصباح', between: 'شفت Between', pm: 'شفت PM', night: 'شفت النايت' })[sh.type] || sh.typeLabel)} · بدأ الساعة ${tm(sh.startAt)}</span>${extra || ''}</div>`;
 }
 function vRound(sh) {
@@ -1105,6 +1116,7 @@ setInterval(() => {
   if (S.mode !== 'app') return;
   const el = document.querySelector('[data-deadline]');
   if (el) { const left = +el.dataset.deadline - Date.now(); el.textContent = mmss(left); if (left < 0 && !el.style.color) { el.style.color = '#E9C77B'; const tl = $('#tl'); if (tl) tl.textContent = 'تجاوزت الوقت المحدد' } }
+  const se = document.querySelector('[data-shend]'); if (se) se.textContent = hhmm(+se.dataset.shend - Date.now());
   if (S.view === 'code') tickCode();
   if (S.view === 'sup' && S.sup === 'board' && !S.sheetOpen && Date.now() - lastSup > 30000 && !['SELECT', 'INPUT'].includes(document.activeElement?.tagName)) { lastSup = Date.now(); render() }
 }, 250);
