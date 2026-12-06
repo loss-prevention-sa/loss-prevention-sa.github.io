@@ -4,7 +4,7 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function verifiedEmail() { return signedIn() && request.auth.token.email != null && request.auth.token.email_verified == true; }
     function isOwner() { return verifiedEmail() && request.auth.token.email == 'baselbadawood17@gmail.com'; }
-    function isAdmin() { return isOwner() || (verifiedEmail() && exists(/databases/$(database)/documents/admins/$(request.auth.token.email))); }
+    function isAdmin() { return isOwner() || (signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))); }
     function isStaff() {
       return signedIn()
         && exists(/databases/$(database)/documents/members/$(request.auth.uid))
@@ -12,8 +12,8 @@ service cloud.firestore {
     }
     function canUse() { return isAdmin() || isStaff(); }
 
-    match /admins/{email} {
-      allow read: if isAdmin() || (verifiedEmail() && request.auth.token.email == email);
+    match /admins/{aid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == aid);
       allow write: if isAdmin();
     }
     match /secret/{d} { allow read, write: if isAdmin(); }

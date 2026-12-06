@@ -1,5 +1,5 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import { getAuth, onAuthStateChanged, signInAnonymously, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import { getAuth, onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, onSnapshot, collection, query, orderBy, limit, where, writeBatch } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 /* ================= helpers ================= */
@@ -77,7 +77,9 @@ const DEFAULT_CFG = {
 };
 
 /* ================= firebase ================= */
-let app, auth, db;
+let app, auth, db, fbCfg;
+const ADMIN_DOMAIN = '@admins.loss-prevention-sa.github.io';
+const idEmail = id => String(id).trim() + ADMIN_DOMAIN;
 async function loadConfig() {
   const r = await fetch('firebase-config.txt?v=' + Date.now(), { cache: 'no-store' });
   const t = await r.text();
@@ -185,7 +187,7 @@ async function processRequests() {
 async function boot() {
   let cfg;
   try { cfg = await loadConfig() } catch (e) { $('#root').innerHTML = `<div class="wrap"><div class="card"><b>الموقع لسه ما تجهز</b><span class="mute">ملف إعدادات قاعدة البيانات ناقص.</span></div></div>`; return }
-  app = initializeApp(cfg);
+  fbCfg = cfg; app = initializeApp(cfg);
   auth = getAuth(app);
   try { db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }) } catch (e) { db = initializeFirestore(app, {}) }
   onAuthStateChanged(auth, onUser);
@@ -209,8 +211,8 @@ function onUser(u) {
   } else {
     S.mode = 'checking'; render();
     (async () => {
-      let ok = norm(u.email) === 'baselbadawood17@gmail.com', name = u.displayName || u.email;
-      try { const a = await getDoc(doc(db, 'admins', u.email)); if (a.exists()) { ok = true; name = a.data().name || name } } catch (e) { }
+      let ok = norm(u.email) === 'baselbadawood17@gmail.com' && u.emailVerified, name = u.displayName || u.email;
+      try { const a = await getDoc(doc(db, 'admins', u.uid)); if (a.exists()) { ok = true; name = a.data().name || name } } catch (e) { }
       if (!ok) { S.mode = 'notadmin'; render(); return }
       S.isAdmin = true; S.me = name; S.mode = 'app'; startData();
     })();
@@ -241,7 +243,7 @@ const rer = () => { if (!S.sheetOpen) render(); else renderNav() };
 function render() {
   const root = $('#root');
   if (S.mode === 'loading' || S.mode === 'checking') { root.innerHTML = loginShell(`<span class="mute">جاري التحميل…</span>`); return }
-  if (S.mode === 'login') { root.innerHTML = vLogin(); return }
+  if (S.mode === 'login') { root.innerHTML = S.adminForm ? vAdminLogin() : vLogin(); return }
   if (S.mode === 'notadmin') { root.innerHTML = loginShell(`<b>هذا الحساب غير مسجل كمسؤول</b><span class="mute">${esc(S.user?.email || '')}</span><button class="btn" data-act="logout">تسجيل خروج</button>`); return }
   let body;
   if (!S.cfgReady) body = `<div class="wrap"><div class="card"><span class="mute">جاري التحميل…</span></div></div>`;
@@ -250,7 +252,7 @@ function render() {
   else if (S.view === 'sup' && S.isAdmin) body = vSup();
   else if (S.view === 'code' && S.isAdmin) body = vCode();
   else body = vShift();
-  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${S.isAdmin ? '<span class="pill mute">مسؤول</span>' : ''}</div></div></header><main>${body}</main><nav class="tabs" aria-label="الأقسام"><div class="in" id="tabs"></div></nav>`;
+  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${S.isAdmin ? '<span class="pill mute">مسؤول</span>' : ''}<button class="btn2" data-act="logout-ask" style="min-height:36px;padding:0 10px;font-size:13px">خروج</button></div></div></header><main>${body}</main><nav class="tabs" aria-label="الأقسام"><div class="in" id="tabs"></div></nav>`;
   renderNav(); hydrate();
 }
 function renderNav() {
@@ -272,7 +274,36 @@ function vLogin() {
   <div style="flex:1"></div>
   <button class="btn" data-act="login" ${S.loginBusy && !slow ? 'disabled' : ''}>دخول</button>
   <span class="mute" style="text-align:center">بعد الدخول تظل مسجّل على هذا الجهاز</span>
-  <button class="btn2" data-act="glogin" style="border:0;background:none;color:var(--goldInk)">دخول المسؤول</button>`);
+  <button class="btn2" data-act="adm-open" style="border:0;background:none;color:var(--goldInk)">دخول المسؤول</button>`);
+}
+function vAdminLogin() {
+  return loginShell(`<h2 style="font-size:19px">دخول المسؤول</h2>
+  ${S.loginMsg ? `<div class="note">${esc(S.loginMsg)}</div>` : ''}
+  <div class="field"><label for="adId">الرقم الوظيفي (ID)</label><input id="adId" inputmode="numeric" dir="ltr" autocomplete="username"></div>
+  <div class="field"><label for="adPw">الرقم السري</label><input id="adPw" type="password" dir="ltr" autocomplete="current-password"></div>
+  <div style="flex:1"></div>
+  <button class="btn" data-act="adm-login" ${S.loginBusy ? 'disabled' : ''}>دخول</button>
+  <button class="btn2" data-act="adm-close" style="border:0;background:none;color:var(--goldInk)">رجوع لدخول الموظفين</button>`);
+}
+async function adminLogin() {
+  const id = $('#adId').value.trim(), pw = $('#adPw').value;
+  if (!/^\d{3,12}$/.test(id)) { toast('اكتب الرقم الوظيفي'); return }
+  if (!pw) { toast('اكتب الرقم السري'); return }
+  S.loginBusy = true; S.loginMsg = ''; render();
+  try { if (auth.currentUser) await signOut(auth); await signInWithEmailAndPassword(auth, idEmail(id), pw); S.adminForm = false }
+  catch (e) { S.loginMsg = 'الرقم الوظيفي أو الرقم السري غير صحيح.' }
+  S.loginBusy = false; render();
+}
+async function addAdmin() {
+  const n = $('#admName').value.trim(), id = $('#admId').value.trim(), pw = $('#admPw').value;
+  if (!n) { toast('اكتب الاسم'); return } if (!/^\d{3,12}$/.test(id)) { toast('اكتب الرقم الوظيفي'); return } if (pw.length < 6) { toast('الرقم السري 6 خانات على الأقل'); return }
+  try {
+    const sec = initializeApp(fbCfg, 'sec' + Date.now()); const sa = getAuth(sec);
+    const cred = await createUserWithEmailAndPassword(sa, idEmail(id), pw);
+    await setDoc(doc(db, 'admins', cred.user.uid), { name: n, empId: id, at: Date.now(), by: S.me });
+    await signOut(sa); toast('تمت إضافة ' + n);
+    $('#admName').value = ''; $('#admId').value = ''; $('#admPw').value = '';
+  } catch (e) { console.error(e); toast(e && e.code === 'auth/email-already-in-use' ? 'هذا الرقم الوظيفي مسجل من قبل' : 'تعذر الإضافة') }
 }
 async function doLogin() {
   const name = $('#lgName').value.trim();
@@ -287,11 +318,7 @@ async function doLogin() {
     setTimeout(() => { if (S.mode === 'login') render() }, 21000);
   } catch (e) { console.error(e); S.loginBusy = false; S.loginMsg = 'تعذر الاتصال، تأكد من الإنترنت.'; render() }
 }
-async function googleLogin() {
-  const p = new GoogleAuthProvider();
-  try { if (auth.currentUser?.isAnonymous) await signOut(auth); await signInWithPopup(auth, p) }
-  catch (e) { if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) await signInWithRedirect(auth, p); else if (e.code !== 'auth/popup-closed-by-user') toast('تعذر الدخول') }
-}
+
 
 function cfgMissing() {
   return `<div class="wrap"><div class="card"><b>النظام لسه ما تجهز</b><span class="mute">المسؤول يجهز الموظفين والمناطق والنقاط.</span>${S.isAdmin ? '<button class="btn" data-act="seed">تجهيز الإعدادات الأساسية</button>' : ''}</div></div>`;
@@ -546,13 +573,13 @@ async function makePdf(btn) {
 function vStaff() {
   const byName = new Map(); for (const m of S.members) { if (!byName.has(m.name)) byName.set(m.name, []); byName.get(m.name).push(m) }
   const names = [...byName.keys()].sort();
-  const owner = norm(S.user?.email) === 'baselbadawood17@gmail.com';
+  const owner = S.isAdmin;
   return `<div class="row"><h1 style="font-size:20px">الموظفين المسجلين</h1><span class="mute">${names.length} موظف</span></div>
   <div class="list">${names.length ? names.map(n => { const ms = byName.get(n); const act = ms.filter(m => m.active); const blk = S.blocked.some(b => b.id === norm(n)); return `<div class="item"><span class="badge mute">${esc(n.slice(0, 1))}</span><span class="tx"><b>${esc(n)}</b><span class="mute">${act.length ? act.length + ' جهاز · دخل ' + tm(act[0].joinedAt) + ' ' + fD.format(new Date(act[0].joinedAt)) : 'لا يوجد جهاز فعّال'}</span></span>${blk ? '<span class="pill mute">مطرود</span>' : `<button class="btn2 btn-bad" data-act="kick" data-v="${esc(n)}">طرد</button>`}</div>` }).join('') : '<div class="empty">ما أحد سجل دخول بعد</div>'}</div>
   ${S.blocked.length ? `<h2 style="font-size:17px">المطرودين</h2><div class="list">${S.blocked.map(b => `<div class="item"><span class="tx"><b>${esc(b.name || b.id)}</b><span class="mute">طرده ${esc(b.by || '')} · ${tm(b.at)}</span></span><button class="btn2" data-act="unblock" data-v="${esc(b.id)}">إرجاع</button></div>`).join('')}</div>` : ''}
   <h2 style="font-size:17px">المسؤولين</h2>
-  <div class="list"><div class="item"><span class="tx"><b>baselbadawood17@gmail.com</b><span class="mute">المالك</span></span></div>${S.admins.map(a => `<div class="item"><span class="tx"><b>${esc(a.name || '')}</b><span class="mute" dir="ltr" style="text-align:right">${esc(a.id)}</span></span>${owner ? `<button class="btn2 btn-bad" data-act="adm-del" data-v="${esc(a.id)}">حذف</button>` : ''}</div>`).join('')}</div>
-  ${owner ? `<div class="card"><b>إضافة مسؤول</b><span class="mute">يدخل بحساب قوقل حقه من "دخول المسؤول".</span><div class="field"><label for="admName">الاسم</label><input id="admName" placeholder="Mr. Mohammed"></div><div class="field"><label for="admEmail">إيميل قوقل</label><input id="admEmail" type="email" dir="ltr"></div><button class="btn" data-act="adm-add">إضافة</button></div>` : ''}
+  <div class="list">${S.admins.filter(a => a.empId).map(a => `<div class="item"><span class="tx"><b>${esc(a.name || '')}</b><span class="mute" dir="ltr" style="text-align:right">ID ${esc(a.empId)}</span></span>${a.id !== S.user?.uid ? `<button class="btn2 btn-bad" data-act="adm-del" data-v="${esc(a.id)}">حذف</button>` : '<span class="pill mute">أنت</span>'}</div>`).join('') || '<div class="empty">لا يوجد</div>'}</div>
+  ${owner ? `<div class="card"><b>إضافة مسؤول</b><span class="mute">يدخل من "دخول المسؤول" برقمه الوظيفي والرقم السري.</span><div class="field"><label for="admName">الاسم</label><input id="admName" placeholder="Mr. Mohammed"></div><div class="field"><label for="admId">الرقم الوظيفي (ID)</label><input id="admId" inputmode="numeric" dir="ltr"></div><div class="field"><label for="admPw">الرقم السري (6 خانات أو أكثر)</label><input id="admPw" type="password" dir="ltr" autocomplete="new-password"></div><button class="btn" data-act="adm-add">إضافة</button></div>` : ''}
   <button class="btn2" data-act="logout">تسجيل خروج</button>`;
 }
 async function kick(name) {
@@ -731,8 +758,11 @@ async function endShift() {
 const A = {
   go: b => { S.view = b.dataset.v; LS.set('lp_view', S.view); render(); scrollTo(0, 0) },
   login: () => doLogin(),
-  glogin: () => googleLogin(),
-  logout: async () => { clearData(); await signOut(auth); S.view = 'shift' },
+  'adm-open': () => { S.adminForm = true; S.loginMsg = ''; render() },
+  'adm-close': () => { S.adminForm = false; S.loginMsg = ''; render() },
+  'adm-login': () => adminLogin(),
+  'logout-ask': () => confirmSheet('تسجيل خروج؟', S.isAdmin ? 'تحتاج رقمك الوظيفي والرقم السري عشان ترجع تدخل.' : 'بعد الخروج تحتاج رمز جديد من المسؤول عشان ترجع تدخل.', 'logout', 'خروج'),
+  logout: async () => { if (S.sheetOpen) { $('#sheet').hidden = true; S.sheetOpen = false } clearData(); S.adminForm = false; await signOut(auth); S.view = 'shift' },
   seed: () => W(() => setDoc(doc(db, 'config', 'main'), { ...DEFAULT_CFG, updatedAt: Date.now() }), 'تم تجهيز الإعدادات'),
   ptype: b => { S.pickType = b.dataset.v; render() },
   prole: b => { S.pickRole = b.dataset.v; render() },
@@ -767,7 +797,7 @@ const A = {
   kick: b => confirmSheet('طرد ' + esc(b.dataset.v) + '؟', 'يطلع من الموقع على طول، وما يقدر يدخل مرة ثانية إلا إذا رجعتوه.', 'kick-ok" data-v="' + esc(b.dataset.v), 'طرد'),
   'kick-ok': b => { const n = b.dataset.v; closeSheet(); kick(n).catch(() => { }) },
   unblock: b => W(() => deleteDoc(doc(db, 'blocked', b.dataset.v)), 'تم الإرجاع – يحتاج يدخل برمز جديد').catch(() => { }),
-  'adm-add': () => { const n = $('#admName').value.trim(), e = norm($('#admEmail').value); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { toast('اكتب إيميل صحيح'); return } W(() => setDoc(doc(db, 'admins', e), { name: n || e, at: Date.now(), by: S.me }), 'تمت الإضافة').catch(() => { }) },
+  'adm-add': () => addAdmin(),
   'adm-del': b => W(() => deleteDoc(doc(db, 'admins', b.dataset.v)), 'تم الحذف').catch(() => { })
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const f = A[b.dataset.act]; if (f) { e.preventDefault(); f(b) } });
@@ -793,6 +823,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && S.sheetOpen) closeSheet();
   const t = e.target; if (t.dataset?.dg != null && e.key === 'Backspace' && !t.value && +t.dataset.dg > 0) $('#lgD' + (+t.dataset.dg - 1)).focus();
   if (t.dataset?.dg != null && e.key === 'Enter') doLogin();
+  if ((t.id === 'adPw' || t.id === 'adId') && e.key === 'Enter') adminLogin();
 });
 
 /* ================= ticking ================= */
