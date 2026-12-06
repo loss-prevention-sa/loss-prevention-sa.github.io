@@ -187,7 +187,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '17';
+const APP_V = '18';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -363,6 +363,7 @@ function vStart() {
   <div class="hero"><span class="sub">${new Date().getHours() < 12 ? 'صباح الخير' : 'مساء الخير'}</span><b style="font-size:24px">${esc(S.me)}</b><span class="sub">${esc(fD.format(new Date()))}</span></div>
   <h1 style="font-size:18px">اختر الشفت</h1>
   ${TYPES.map(k => `<button class="opt ${S.pickType === k ? 'on' : ''}" data-act="ptype" data-v="${k}" aria-pressed="${S.pickType === k}"><span style="display:flex;flex-direction:column"><b>${esc(T[k]?.name || k)}</b><span class="mute" dir="ltr" style="text-align:right">${esc(T[k]?.hours || '')}</span></span><span class="dot"></span></button>`).join('')}
+  ${S.pickType !== 'night' ? `<label class="check"><input type="checkbox" id="pBetween" ${S.pickBetween ? 'checked' : ''}> أنا داوم Between (12:00 – 8:00)</label>` : ''}
   <span class="lbl">مكانك في الشفت</span>
   <div class="chips"><button class="chip ${S.pickRole === 'patrol' ? 'on' : ''}" data-act="prole" data-v="patrol">دوريات</button><button class="chip ${S.pickRole === 'cr' ? 'on' : ''}" data-act="prole" data-v="cr">غرفة التحكم (CR)</button></div>
   ${S.pickType === 'night' && night.length && S.pickRole === 'patrol' ? `<div class="note">شفت النايت يضيف نقاط إضافية: ${esc(night.join('، '))}</div>` : ''}
@@ -696,8 +697,9 @@ function buildReport(date = S.supDate, type = S.supType) {
   L('Security Patrolling Report', { b: 1, h: 1 });
   L('Date: ' + fDayE(date));
   L('Shift: ' + (T.name || type) + ' (' + (T.hours || '') + ')');
-  L('Security Officers: ' + ([...new Set(patrol.map(s => s.staff))].join(' – ') || '—'));
-  if (CR.length) L('Control Room: ' + [...new Set(CR.map(s => s.staff))].join(' – '));
+  const nm = s => s.staff + (s.between ? ' (Between 12–8)' : '');
+  L('Security Officers: ' + ([...new Set(patrol.map(nm))].join(' – ') || '—'));
+  if (CR.length) L('Control Room: ' + [...new Set(CR.map(nm))].join(' – '));
   L('');
   let n = 1;
   L(n++ + '. Control Room', { b: 1 });
@@ -974,6 +976,8 @@ async function startShift() {
   const type = S.pickType; const t = S.cfg.shiftTypes[type]; const now = Date.now();
   const eq = (S.cfg.equipment || []).filter((e, i) => S.equip[i]);
   const d = { staff: S.me, staffUid: S.user.uid, type, typeLabel: t.name, hours: t.hours, role: S.pickRole, date: shiftDate(type, now), startAt: now, endAt: null, roundsRequired: S.pickRole === 'cr' ? 0 : t.rounds, minutes: t.minutes, zones: S.pickRole === 'cr' ? [] : zonesFor(type).map(z => ({ id: z.id, name: z.name, kind: z.kind, points: z.points })), rounds: [], checks: {}, equipIn: eq, equipOut: false, cr: { code: 'none', log: [], lobby: {} } };
+  if (type !== 'night' && S.pickBetween) { d.between = true; d.hours = '12:00 PM – 08:00 PM' }
+  S.pickBetween = false;
   if (type === 'night' && S.pickRole === 'patrol') { d.closingList = S.cfg.closing || CLOSING; d.closing = {} }
   S.startStep = 'type'; S.equip = {};
   try { await W(() => addDoc(collection(db, 'shifts'), d), 'بدأ الشفت') } catch (e) { }
@@ -1076,6 +1080,7 @@ document.addEventListener('change', async e => {
     try { const id = await savePhoto(file); if (name === 'ck') { S.ck.photo = id; refreshPhotos('ck', [id]); if (S.ck.cl) { const n = $('#clNote'); if (n) S.ck.note = n.value } } else if (name === 'after') { S.form.after.push(id); refreshPhotos('after', S.form.after) } else { S.form.photos.push(id); refreshPhotos('form', S.form.photos) } toast('تم رفع الصورة') } catch (err) { console.error(err); toast('تعذر رفع الصورة') }
     holder.uploading = false;
   } else if (t.dataset.eq != null) { S.equip[+t.dataset.eq] = t.checked }
+  else if (t.id === 'pBetween') { S.pickBetween = t.checked }
   else if (t.id === 'supDate' && t.value) { S.supDate = t.value; render() }
   else if (t.id === 'supType') { S.supType = t.value; render() }
 });
