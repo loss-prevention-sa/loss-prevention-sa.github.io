@@ -184,7 +184,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '7';
+const APP_V = '8';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -202,7 +202,7 @@ async function boot() {
 }
 
 function onUser(u) {
-  clearSubs(); S.user = u; S.isAdmin = false; S.isMgr = false; S.role = ''; S.member = null; S.cfgReady = false;
+  clearSubs(); S.user = u; S.isAdmin = false; S.isSuper = false; S.canAdmins = false; S.isMgr = false; S.role = ''; S.member = null; S.cfgReady = false;
   if (!u) { S.mode = 'login'; render(); return }
   if (u.isAnonymous) {
     S.mode = 'login';
@@ -220,9 +220,9 @@ function onUser(u) {
     S.mode = 'checking'; render();
     (async () => {
       let ok = norm(u.email) === 'baselbadawood17@gmail.com' && u.emailVerified, name = u.displayName || u.email, role = 'owner';
-      try { const a = await getDoc(doc(db, 'admins', u.uid)); if (a.exists()) { ok = true; name = a.data().name || name; role = a.data().role || 'owner' } } catch (e) { }
+      try { const a = await getDoc(doc(db, 'admins', u.uid)); if (a.exists()) { ok = true; name = a.data().name || name; role = a.data().role || 'owner'; S.canAdmins = !!a.data().canAdmins } } catch (e) { }
       if (!ok) { S.mode = 'notadmin'; render(); return }
-      S.isAdmin = true; S.role = role; S.isMgr = role === 'owner' || role === 'management'; S.me = name; S.mode = 'app';
+      S.isAdmin = true; S.role = role; S.isSuper = role === 'owner' || !!S.canAdmins; S.isMgr = role === 'owner' || role === 'management'; S.me = name; S.mode = 'app';
       if (role === 'management') { S.view = ['sup', 'code'].includes(S.view) ? S.view : 'sup'; if (!['assign', 'mgmt', 'issues', 'board', 'report', 'arch', 'perf', 'staff', 'settings'].includes(S.sup)) S.sup = 'mgmt' }
       startData();
     })();
@@ -672,13 +672,13 @@ async function makePdf(btn) {
 function vStaff() {
   const byName = new Map(); for (const m of S.members) { if (!byName.has(m.name)) byName.set(m.name, []); byName.get(m.name).push(m) }
   const names = [...byName.keys()].sort();
-  const owner = S.isAdmin;
+  const owner = S.isSuper; const isOwnerRole = S.role === 'owner';
   return `<div class="row"><h1 style="font-size:20px">الموظفين المسجلين</h1><span class="mute">${names.length} موظف</span></div>
   <div class="list">${names.length ? names.map(n => { const ms = byName.get(n); const act = ms.filter(m => m.active); const blk = S.blocked.some(b => b.id === norm(n)); return `<div class="item"><span class="badge mute">${esc(n.slice(0, 1))}</span><span class="tx"><b>${esc(n)}</b><span class="mute">${act.length ? act.length + ' جهاز · دخل ' + tm(act[0].joinedAt) + ' ' + fD.format(new Date(act[0].joinedAt)) : 'لا يوجد جهاز فعّال'}</span></span>${blk ? '<span class="pill mute">مطرود</span>' : `<button class="btn2 btn-bad" data-act="kick" data-v="${esc(n)}">طرد</button>`}</div>` }).join('') : '<div class="empty">ما أحد سجل دخول بعد</div>'}</div>
   ${S.blocked.length ? `<h2 style="font-size:17px">المطرودين</h2><div class="list">${S.blocked.map(b => `<div class="item"><span class="tx"><b>${esc(b.name || b.id)}</b><span class="mute">طرده ${esc(b.by || '')} · ${tm(b.at)}</span></span><button class="btn2" data-act="unblock" data-v="${esc(b.id)}">إرجاع</button></div>`).join('')}</div>` : ''}
-  <h2 style="font-size:17px">المسؤولين</h2>
-  <div class="list">${S.admins.filter(a => a.empId).map(a => `<div class="item"><span class="tx"><b>${esc(a.name || '')}</b><span class="mute"><span dir="ltr">ID ${esc(a.empId)}</span> · ${a.role === 'management' ? 'الإدارة' : a.role === 'supervisor' ? 'مشرف' : 'مسؤول كامل'}</span></span>${a.id !== S.user?.uid ? `<button class="btn2 btn-bad" data-act="adm-del" data-v="${esc(a.id)}">حذف</button>` : '<span class="pill mute">أنت</span>'}</div>`).join('') || '<div class="empty">لا يوجد</div>'}</div>
-  ${owner ? `<div class="card"><b>إضافة مسؤول</b><span class="mute">يدخل من "دخول المسؤول" برقمه الوظيفي والرقم السري.</span><div class="field"><label for="admName">الاسم</label><input id="admName" placeholder="Mr. Mohammed"></div><div class="field"><label for="admId">الرقم الوظيفي (ID)</label><input id="admId" inputmode="numeric" dir="ltr"></div><div class="field"><label for="admRole">الصلاحية</label><select id="admRole"><option value="management">الإدارة (مثل مستر محمد ومستر تركي)</option><option value="supervisor">مشرف (لوحة الشفت والتقارير بس)</option><option value="owner">مسؤول كامل</option></select></div><div class="field"><label for="admPw">الرقم السري (6 خانات أو أكثر)</label><input id="admPw" type="password" dir="ltr" autocomplete="new-password"></div><button class="btn" data-act="adm-add">إضافة</button></div>` : ''}
+  ${owner ? `<h2 style="font-size:17px">المسؤولين</h2>
+  <div class="list">${S.admins.filter(a => a.empId).map(a => `<div class="item" style="flex-wrap:wrap"><span class="tx"><b>${esc(a.name || '')}</b><span class="mute"><span dir="ltr">ID ${esc(a.empId)}</span> · ${a.role === 'management' ? 'الإدارة' : a.role === 'supervisor' ? 'مشرف' : 'مسؤول كامل'}${a.canAdmins ? ' · يقدر يضيف مسؤولين' : ''}</span></span>${a.id === S.user?.uid ? '<span class="pill mute">أنت</span>' : `${isOwnerRole && a.role !== 'owner' ? `<button class="btn2" data-act="adm-perm" data-v="${esc(a.id)}">${a.canAdmins ? 'سحب صلاحية الإضافة' : 'إعطاء صلاحية الإضافة'}</button>` : ''}${(a.role !== 'owner' || isOwnerRole) ? `<button class="btn2 btn-bad" data-act="adm-del" data-v="${esc(a.id)}">حذف</button>` : ''}`}</div>`).join('') || '<div class="empty">لا يوجد</div>'}</div>` : ''}
+  ${owner ? `<div class="card"><b>إضافة مسؤول</b><span class="mute">يدخل من "دخول المسؤول" برقمه الوظيفي والرقم السري.</span><div class="field"><label for="admName">الاسم</label><input id="admName" placeholder="Mr. Mohammed"></div><div class="field"><label for="admId">الرقم الوظيفي (ID)</label><input id="admId" inputmode="numeric" dir="ltr"></div><div class="field"><label for="admRole">الصلاحية</label><select id="admRole"><option value="management">الإدارة (مثل مستر محمد ومستر تركي)</option><option value="supervisor">مشرف (لوحة الشفت والتقارير بس)</option>${isOwnerRole ? '<option value="owner">مسؤول كامل</option>' : ''}</select></div><div class="field"><label for="admPw">الرقم السري (6 خانات أو أكثر)</label><input id="admPw" type="password" dir="ltr" autocomplete="new-password"></div><button class="btn" data-act="adm-add">إضافة</button></div>` : ''}
   <button class="btn2" data-act="logout">تسجيل خروج</button>`;
 }
 async function kick(name) {
@@ -906,6 +906,7 @@ const A = {
   'kick-ok': b => { const n = b.dataset.v; closeSheet(); kick(n).catch(() => { }) },
   unblock: b => W(() => deleteDoc(doc(db, 'blocked', b.dataset.v)), 'تم الإرجاع – يحتاج يدخل برمز جديد').catch(() => { }),
   'adm-add': () => addAdmin(),
+  'adm-perm': b => { const a = S.admins.find(x => x.id === b.dataset.v); if (a) W(() => updateDoc(doc(db, 'admins', a.id), { canAdmins: !a.canAdmins }), a.canAdmins ? 'تم سحب الصلاحية' : 'تم إعطاء الصلاحية').catch(() => { }) },
   'adm-del': b => W(() => deleteDoc(doc(db, 'admins', b.dataset.v)), 'تم الحذف').catch(() => { })
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const f = A[b.dataset.act]; if (f) { e.preventDefault(); f(b) } });
