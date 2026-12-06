@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '38';
+const APP_V = '39';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -1077,14 +1077,14 @@ async function endShift() {
     const others = S.shifts.filter(x => x.id !== sh.id && x.type === sh.type && x.date === sh.date && !x.endAt && !isStale(x));
     if (!others.length) {
       await addDoc(collection(db, 'chat'), { ch: sh.type === 'between' ? 'am' : sh.type, kind: 'report', date: sh.date, type: sh.type, text: 'Shift report', photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() });
-      openReport(sh.date, sh.type);
     }
+    openReport(sh.date, sh.type);
   } catch (e) { }
 }
 function openReport(date, type) {
   S.supDate = date; S.supType = type; const txt = reportText(buildReport(date, type)); const T = S.cfg.shiftTypes?.[type] || {};
   const subj = 'Security Report – ' + fDayE(date) + ' – ' + (T.name || type);
-  openSheet(`${head2('Shift report')}<span class="mute">You’re the last to end the shift, so here is the full team report. Email it to Mr. Turki and Mr. Mohammed, and copy it to the Teams chat.</span>
+  openSheet(`${head2('Shift report')}<span class="mute">This is the full team shift report. Email it to Mr. Turki and Mr. Mohammed, and copy it to the Teams chat.</span>
   <div class="report" id="repText" style="max-height:45vh;overflow:auto">${esc(txt)}</div>
   <div class="grid2"><button class="btn gold" data-act="rep-copy" data-d="${esc(date)}" data-t="${esc(type)}">Copy (for Teams)</button><a class="btn" href="mailto:?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(txt)}">Email</a></div>
   <div class="grid2"><a class="btn2" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">WhatsApp</a><button class="btn2" data-act="pdf">${IC.dl} PDF</button></div>`);

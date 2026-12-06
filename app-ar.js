@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '38';
+const APP_V = '39';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -1077,14 +1077,14 @@ async function endShift() {
     const others = S.shifts.filter(x => x.id !== sh.id && x.type === sh.type && x.date === sh.date && !x.endAt && !isStale(x));
     if (!others.length) {
       await addDoc(collection(db, 'chat'), { ch: sh.type === 'between' ? 'am' : sh.type, kind: 'report', date: sh.date, type: sh.type, text: 'Shift report', photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() });
-      openReport(sh.date, sh.type);
     }
+    openReport(sh.date, sh.type);
   } catch (e) { }
 }
 function openReport(date, type) {
   S.supDate = date; S.supType = type; const txt = reportText(buildReport(date, type)); const T = S.cfg.shiftTypes?.[type] || {};
   const subj = 'Security Report – ' + fDayE(date) + ' – ' + (T.name || type);
-  openSheet(`${head2('تقرير الشفت')}<span class="mute">آخر واحد أنهى الشفت، فهذا التقرير الكامل للتيم. أرسله بالإيميل لمستر تركي ومستر محمد، وانسخه لشات تيمز.</span>
+  openSheet(`${head2('تقرير الشفت')}<span class="mute">هذا تقرير الشفت كامل للتيم. أرسله بالإيميل لمستر تركي ومستر محمد، وانسخه لشات تيمز.</span>
   <div class="report" id="repText" style="max-height:45vh;overflow:auto">${esc(txt)}</div>
   <div class="grid2"><button class="btn gold" data-act="rep-copy" data-d="${esc(date)}" data-t="${esc(type)}">نسخ (لتيمز)</button><a class="btn" href="mailto:?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(txt)}">إيميل</a></div>
   <div class="grid2"><a class="btn2" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">واتساب</a><button class="btn2" data-act="pdf">${IC.dl} PDF</button></div>`);
