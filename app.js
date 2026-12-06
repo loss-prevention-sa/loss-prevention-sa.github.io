@@ -10,7 +10,7 @@ const fT = new Intl.DateTimeFormat('ar-u-nu-latn', { hour: 'numeric', minute: '2
 const fD = new Intl.DateTimeFormat('ar-u-nu-latn-ca-gregory', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const fTe = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
 const fDe = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
-const tm = ms => ms ? fT.format(new Date(ms)) : '—';
+const tm = ms => ms ? fT.format(new Date(ms)).replace(/\s?م$/, ' مساءً').replace(/\s?ص$/, ' صباحاً') : '—';
 const tme = ms => ms ? fTe.format(new Date(ms)) : '—';
 const dayStr = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const parseDay = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d) };
@@ -29,6 +29,7 @@ const ST = { active: ['جارية', 'ok'], overdue: ['متأخرة', 'warn'], co
 const pill = s => { const [t, c] = ST[s] || [s, 'mute']; return `<span class="pill ${c}">${esc(t)}</span>` };
 const SHIELD = (w = 30) => `<svg width="${w}" height="${Math.round(w * 54 / 46)}" viewBox="0 0 46 54" fill="none" aria-hidden="true"><path d="M23 2l19 7v15c0 13-8.5 23-19 27C12.5 47 4 37 4 24V9z" stroke="#B8934F" stroke-width="2.5" stroke-linejoin="round"/><rect x="15" y="24" width="16" height="13" rx="2" fill="#B8934F"/><path d="M18 24v-4a5 5 0 0 1 10 0v4" stroke="#B8934F" stroke-width="2.5"/><circle cx="23" cy="30" r="1.8" fill="#F5F1EA"/></svg>`;
 const IC = {
+  chat: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
   check: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
   alert: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="7" x2="12" y2="13"/><line x1="12" y1="17" x2="12" y2="17.5"/></svg>',
   dash: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="8" y1="12" x2="16" y2="12"/></svg>',
@@ -94,7 +95,7 @@ const S = {
   members: [], employees: [], requests: [], blocked: [], admins: [], secret: null, loginLog: [],
   view: LS.get('lp_view') || 'shift', sup: 'board', startStep: 'type', pickType: guessType(), pickRole: 'patrol', equip: {},
   openZ: null, incF: 'open', taskF: 'mine', supDate: shiftDate(guessType(), Date.now()), supType: guessType(),
-  ck: null, form: null, sheetOpen: false, canWrite: true
+  ck: null, form: null, sheetOpen: false, canWrite: true, chat: [], chatCh: null, chatDraft: '', chatPhoto: null
 };
 let unsubs = [];
 const clearSubs = () => { unsubs.forEach(u => { try { u() } catch (e) { } }); unsubs = [] };
@@ -186,7 +187,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '14';
+const APP_V = '16';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -240,6 +241,7 @@ function startData() {
   sub(query(collection(db, 'incidents'), orderBy('at', 'desc'), limit(600)), s => { S.incidents = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
   sub(query(collection(db, 'tasks'), orderBy('startAt', 'desc'), limit(300)), s => { S.tasks = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
   sub(query(collection(db, 'handovers'), orderBy('at', 'desc'), limit(300)), s => { S.handovers = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
+  sub(query(collection(db, 'chat'), orderBy('at', 'desc'), limit(400)), s => { S.chat = s.docs.map(d => ({ ...d.data(), id: d.id })).reverse(); chatUpdate() });
   if (S.isMgr) {
     sub(collection(db, 'members'), s => { S.members = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
     sub(collection(db, 'employees'), s => { S.employees = s.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => (a.name || '').localeCompare(b.name || '')); rer() });
@@ -250,7 +252,7 @@ function startData() {
   }
   render();
 }
-const rer = () => { if (!S.sheetOpen) render(); else renderNav() };
+const rer = () => { if (!S.sheetOpen && !(S.view === 'chat' && $('#chatList'))) render(); else renderNav() };
 
 /* ================= render ================= */
 function render() {
@@ -260,6 +262,7 @@ function render() {
   if (S.mode === 'notadmin') { root.innerHTML = loginShell(`<b>هذا الحساب غير مسجل كمسؤول</b><span class="mute">${esc(S.user?.email || '')}</span><button class="btn" data-act="logout">تسجيل خروج</button>`); return }
   let body;
   if (!S.cfgReady) body = `<div class="wrap"><div class="card"><span class="mute">جاري التحميل…</span></div></div>`;
+  else if (S.view === 'chat') body = vChat();
   else if (S.view === 'inc') body = vInc();
   else if (S.view === 'task') body = vTask();
   else if (S.view === 'sup' && S.isAdmin) body = vSup();
@@ -271,8 +274,10 @@ function render() {
 }
 function renderNav() {
   const el = $('#tabs'); if (!el) return;
-  let t = [['shift', 'الشفت', IC.shield], ['inc', 'الملاحظات', IC.flag], ['task', 'المهام', IC.list]];
-  if (S.role === 'management') t = [['sup', 'الإدارة', IC.grid], ['code', 'الرمز', IC.key]];
+  const un = TYPES.reduce((n, c) => n + chatUnread(c), 0);
+  const CH = ['chat', 'الدردشة' + (un ? ` <b class="nb">${un > 9 ? '9+' : un}</b>` : ''), IC.chat];
+  let t = [['shift', 'الشفت', IC.shield], CH, ['inc', 'الملاحظات', IC.flag], ['task', 'المهام', IC.list]];
+  if (S.role === 'management') t = [['sup', 'الإدارة', IC.grid], CH, ['code', 'الرمز', IC.key]];
   else if (S.isMgr) t.push(['sup', 'الإدارة', IC.grid], ['code', 'الرمز', IC.key]);
   else if (S.isAdmin) t.push(['sup', 'المشرف', IC.grid]);
   el.innerHTML = t.map(([v, l, i]) => `<button data-act="go" data-v="${v}" class="${S.view === v ? 'on' : ''}" aria-current="${S.view === v ? 'page' : 'false'}">${i}<span>${l}</span></button>`).join('');
@@ -376,7 +381,7 @@ function vHandoverIn() {
 const hoCard = h => `<div class="card" style="gap:8px"><b style="font-size:15px">${esc(h.text)}</b><span class="mute" style="font-size:12px">${esc(h.by)} · ${esc(S.cfg?.shiftTypes?.[h.type]?.label || '')} · ${tm(h.at)} · ${esc(h.date ? fDay(h.date) : '')}</span>${h.status === 'open' ? `<button class="btn2" data-act="ho-close" data-v="${esc(h.id)}" style="background:var(--okBg);color:var(--okInk);border-color:var(--okBg)">تم الحل</button>` : `<span class="mute" style="font-size:12px">تم الحل: ${esc(h.closedBy || '')} · ${tm(h.closedAt)}</span>`}</div>`;
 
 function shiftHead(sh, extra) {
-  return `<div class="row"><span class="sub">${esc(sh.typeLabel)} · بدأ ${tm(sh.startAt)}</span>${extra || ''}</div>`;
+  return `<div class="row"><span class="sub">${esc(({ am: 'شفت الصباح', between: 'شفت Between', pm: 'شفت PM', night: 'شفت النايت' })[sh.type] || sh.typeLabel)} · بدأ الساعة ${tm(sh.startAt)}</span>${extra || ''}</div>`;
 }
 function vRound(sh) {
   const r = curRound(sh); const Pp = pts(sh); const n = r ? r.n : (sh.rounds || []).length;
@@ -475,6 +480,39 @@ async function printClosing(list) {
   el.hidden = false; document.body.classList.add('printing'); scrollTo(0, 0);
   const ids = [...el.querySelectorAll('img[data-ph]')].map(i => i.dataset.ph);
   await Promise.all(ids.map(async id => { const d = await photoData(id); el.querySelectorAll(`img[data-ph="${CSS.escape(id)}"]`).forEach(x => { if (d) x.src = d }) }));
+}
+/* ---------- chat ---------- */
+const chatSeen = c => +(LS.get('lp_chat_' + c) || 0);
+const chatUnread = c => (S.chat || []).filter(m => m.ch === c && m.at > chatSeen(c) && m.uid !== S.user?.uid).length;
+const chatCur = () => S.chatCh || myShift()?.type || guessType();
+function chatMsgs(c) {
+  const L = (S.chat || []).filter(m => m.ch === c); if (!L.length) return '<div class="empty">ابدأ الدردشة مع الشفت</div>';
+  let last = '';
+  return L.map(m => {
+    const d = fDay(dayStr(new Date(m.at))); const sep = d !== last ? `<div class="cday">${esc(d)}</div>` : ''; last = d;
+    const me = m.uid === S.user?.uid;
+    return sep + `<div class="msg${me ? ' me' : ''}"><b>${me ? 'أنت' : esc(m.by)}${m.role ? ' · ' + esc(m.role) : ''} · ${tm(m.at)}</b>${m.text ? `<span>${esc(m.text)}</span>` : ''}${m.photo ? imgTag(m.photo, 'cimg') : ''}</div>`;
+  }).join('');
+}
+function chatTabs() { const T = S.cfg.shiftTypes || {}, c = chatCur(); return TYPES.map(k => { const u = chatUnread(k); return `<button class="chip ${c === k ? 'on' : ''}" data-act="chat-ch" data-v="${k}">${esc(T[k]?.label || k)}${u && k !== c ? ` <b class="nb">${u}</b>` : ''}</button>` }).join('') }
+function vChat() {
+  const c = chatCur(); LS.set('lp_chat_' + c, Date.now());
+  return `<div class="wrap chatw"><div class="chips" id="chatTabs">${chatTabs()}</div><span class="mute">دردشة شفت ${esc(S.cfg.shiftTypes?.[c]?.name || c)} · يشوفها كل التيم والإدارة</span>
+  <div class="clist" id="chatList">${chatMsgs(c)}</div>
+  <div class="cbox">${S.chatPhoto ? `<div class="photos">${imgTag(S.chatPhoto)}<button class="btn2" data-act="chat-unph" style="min-height:36px">شيل الصورة</button></div>` : ''}<div class="crow"><textarea id="chatIn" rows="1" placeholder="اكتب رسالة…">${esc(S.chatDraft)}</textarea><label class="cph" aria-label="إرفاق صورة">صورة<input type="file" accept="image/*" data-up="chat"></label><button class="btn" data-act="chat-send" style="min-height:44px">إرسال</button></div></div></div>`;
+}
+function chatScroll() { const l = $('#chatList'); if (l) l.scrollTop = l.scrollHeight }
+function chatUpdate() {
+  if (S.view === 'chat' && $('#chatList')) { const c = chatCur(); LS.set('lp_chat_' + c, Date.now()); $('#chatList').innerHTML = chatMsgs(c); $('#chatTabs').innerHTML = chatTabs(); hydrate($('#chatList')); chatScroll() }
+  renderNav();
+}
+async function chatSend() {
+  const t = ($('#chatIn')?.value || '').trim(); if (!t && !S.chatPhoto) return;
+  if (S.chatUploading) { toast('انتظر رفع الصورة'); return }
+  const m = { ch: chatCur(), text: t.slice(0, 1000), photo: S.chatPhoto || null, by: S.me, uid: S.user.uid, role: S.role === 'management' ? 'الإدارة' : '', at: Date.now() };
+  S.chatDraft = ''; S.chatPhoto = null; const inp = $('#chatIn'); if (inp) inp.value = '';
+  try { await W(() => addDoc(collection(db, 'chat'), m)) } catch (e) { S.chatDraft = t; }
+  render(); chatScroll();
 }
 function vCR(sh) {
   const cr = sh.cr || {}; const lb = cr.lobby || {}; const H = openHandovers();
@@ -794,7 +832,7 @@ async function tickCode() {
 function openSheet(h) { $('#sheetBody').innerHTML = h; $('#sheet').hidden = false; S.sheetOpen = true; hydrate($('#sheetBody')); const f = $('#sheetBody').querySelector('h2'); if (f) { f.tabIndex = -1; f.focus() } }
 function closeSheet() { $('#sheet').hidden = true; S.sheetOpen = false; S.ck = null; S.form = null; $('#sheetBody').innerHTML = ''; render() }
 const head2 = t => `<div class="row"><h2 style="font-size:20px">${t}</h2><button class="btn2" data-act="close">إغلاق</button></div>`;
-const photoField = (name, ids, label) => `<span class="lbl">${label}</span><div class="photos" id="ph-${name}">${(ids || []).map(id => imgTag(id)).join('')}<label class="addph">+ صورة<input type="file" accept="image/*" capture="environment" data-up="${name}"></label></div>`;
+const photoField = (name, ids, label) => `<span class="lbl">${label}</span><div class="photos" id="ph-${name}">${(ids || []).map(id => imgTag(id)).join('')}<label class="addph">+ صورة<input type="file" accept="image/*" data-up="${name}"></label></div>`;
 function refreshPhotos(name, ids) { const el = $('#ph-' + name); if (!el) return; el.querySelectorAll('img').forEach(i => i.remove()); const add = el.querySelector('.addph'); for (const id of ids) { const im = document.createElement('img'); im.alt = 'صورة مرفقة'; im.dataset.ph = id; el.insertBefore(im, add) } hydrate(el) }
 
 function openCheck(pid, cl) {
@@ -957,7 +995,7 @@ async function endShift() {
 
 /* ================= events ================= */
 const A = {
-  go: b => { S.view = b.dataset.v; LS.set('lp_view', S.view); render(); scrollTo(0, 0) },
+  go: b => { S.view = b.dataset.v; LS.set('lp_view', S.view); render(); scrollTo(0, 0); if (S.view === 'chat') chatScroll() },
   login: () => doLogin(),
   'adm-open': () => { S.adminForm = true; S.loginMsg = ''; render() },
   'adm-close': () => { S.adminForm = false; S.loginMsg = ''; render() },
@@ -977,6 +1015,9 @@ const A = {
   'ck-save': () => saveCheck(),
   cl: b => openCheck(b.dataset.v, true),
   'cl-ok': b => clOk(b.dataset.v),
+  'chat-ch': b => { S.chatDraft = $('#chatIn')?.value || ''; S.chatCh = b.dataset.v; render(); chatScroll() },
+  'chat-send': () => chatSend(),
+  'chat-unph': () => { S.chatDraft = $('#chatIn')?.value || ''; S.chatPhoto = null; render(); chatScroll() },
   'cl-note': b => clNoteOpen(b.dataset.v),
   'cl-cancel': () => { S.ck = null; render() },
   'cl-save': () => clSave(),
@@ -1029,6 +1070,7 @@ document.addEventListener('change', async e => {
   const t = e.target;
   if (t.matches('input[type=file][data-up]')) {
     const name = t.dataset.up; const file = t.files && t.files[0]; t.value = ''; if (!file) return;
+    if (name === 'chat') { S.chatDraft = $('#chatIn')?.value || ''; S.chatUploading = true; toast('جاري رفع الصورة…'); try { S.chatPhoto = await savePhoto(file); render(); chatScroll() } catch (err) { toast('تعذر رفع الصورة') } S.chatUploading = false; return }
     const holder = name === 'ck' ? S.ck : S.form; if (!holder) return;
     holder.uploading = true; toast('جاري رفع الصورة…');
     try { const id = await savePhoto(file); if (name === 'ck') { S.ck.photo = id; refreshPhotos('ck', [id]); if (S.ck.cl) { const n = $('#clNote'); if (n) S.ck.note = n.value } } else if (name === 'after') { S.form.after.push(id); refreshPhotos('after', S.form.after) } else { S.form.photos.push(id); refreshPhotos('form', S.form.photos) } toast('تم رفع الصورة') } catch (err) { console.error(err); toast('تعذر رفع الصورة') }
@@ -1039,6 +1081,7 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('input', e => {
   const t = e.target; if (t.id === 'clNote' && S.ck) { S.ck.note = t.value; return }
+  if (t.id === 'chatIn') { S.chatDraft = t.value; return }
   if (t.dataset.dg == null) return;
   const i = +t.dataset.dg; const v = t.value.replace(/\D/g, '');
   if (v.length > 1) { [...v].slice(0, 6 - i).forEach((c, j) => { const el = $('#lgD' + (i + j)); if (el) el.value = c }); $('#lgD' + Math.min(5, i + v.length))?.focus(); return }

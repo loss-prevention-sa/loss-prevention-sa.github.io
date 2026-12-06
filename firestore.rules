@@ -55,6 +55,12 @@ service cloud.firestore {
     match /incidents/{id} { allow read, write: if canUse(); }
     match /tasks/{id} { allow read, write: if canUse(); }
     match /handovers/{id} { allow read, write: if canUse(); }
+    match /chat/{id} {
+      allow read: if canUse();
+      allow create: if canUse() && request.resource.data.uid == request.auth.uid
+        && request.resource.data.text is string && request.resource.data.text.size() <= 1000;
+      allow delete: if isMgr() || (canUse() && resource.data.uid == request.auth.uid);
+    }
     match /photos/{id} {
       allow read, create: if canUse();
       allow update, delete: if isMgr();

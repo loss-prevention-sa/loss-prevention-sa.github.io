@@ -134,12 +134,23 @@ body.printing>*:not(#printArea){display:none!important}
 .pr-ph img{max-width:220px;max-height:160px;border-radius:4px;margin:4px 0 4px 24px}
 .pr-sign{display:flex;justify-content:space-between;margin-top:24px;font-size:13px}
 @media print{.pr-bar{display:none}#printArea{position:static;padding:0}@page{margin:14mm}}
+
+.nb{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:#A32D2D;color:#fff;font-size:11px;line-height:18px;text-align:center}
+.clist{display:flex;flex-direction:column;gap:8px;height:calc(100dvh - 330px);min-height:240px;overflow-y:auto;padding:4px 2px}
+.msg{background:#fff;border:1px solid var(--line);border-radius:14px;padding:8px 12px;max-width:82%;align-self:flex-start;display:flex;flex-direction:column;gap:4px;font-size:15px;line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.msg b{font-size:12px;color:var(--goldInk);font-weight:600}
+.msg.me{align-self:flex-end;background:#141414;color:#F5F1EA;border-color:#141414}.msg.me b{color:var(--gold)}
+.cimg{max-width:220px;max-height:220px;border-radius:10px;object-fit:cover}
+.cday{align-self:center;font-size:12px;color:var(--mute);background:#EDE6D8;border-radius:10px;padding:2px 10px}
+.cbox{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);padding-top:8px}
+.crow{display:flex;gap:6px;align-items:flex-end}.crow textarea{flex:1;min-height:44px;max-height:120px;resize:none;border:1px solid #CFC3AE;border-radius:10px;background:#fff;padding:10px 12px;font-size:16px}
+.cph{min-height:44px;display:flex;align-items:center;padding:0 10px;border:1.5px solid var(--gold);color:var(--goldInk);border-radius:10px;cursor:pointer;font-size:14px}.cph input{display:none}
 </style>
 </head>
 <body>
 <div id="root"><div class="login"><div class="frame"><div class="mark"><span class="wordmark serif">LOSS PREVENTION</span><span class="mute">جاري التحميل…</span></div></div></div></div>
 <div class="sheet" id="sheet" hidden><button class="sheet-bg" data-act="close" aria-label="إغلاق"></button><div class="sheet-card" role="dialog" aria-modal="true" id="sheetBody"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script type="module" src="app.js?v=14"></script>
+<script type="module" src="app.js?v=16"></script>
 </body>
 </html>
