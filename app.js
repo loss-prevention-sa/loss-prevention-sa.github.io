@@ -187,7 +187,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '21';
+const APP_V = '23';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -352,7 +352,9 @@ function vShift() {
   if (!S.cfg) return cfgMissing();
   const sh = myShift();
   if (!sh) return S.startStep === 'handover' ? vHandoverIn() : vStart();
-  return sh.role === 'cr' ? vCR(sh) : vRound(sh);
+  if (sh.role === 'cr') return vCR(sh);
+  const tabs = `<div class="wrap" style="padding-bottom:0"><div class="chips"><button class="chip ${S.shTab !== 'cr' ? 'on' : ''}" data-act="shtab" data-v="p">الجولات والتشييك</button><button class="chip ${S.shTab === 'cr' ? 'on' : ''}" data-act="shtab" data-v="cr">غرفة التحكم (CR)</button></div></div>`;
+  return tabs + (S.shTab === 'cr' ? vCR(sh) : vRound(sh));
 }
 function vStart() {
   const T = S.cfg.shiftTypes || {};
@@ -364,8 +366,6 @@ function vStart() {
   <h1 style="font-size:18px">اختر الشفت</h1>
   ${TYPES.map(k => `<button class="opt ${S.pickType === k ? 'on' : ''}" data-act="ptype" data-v="${k}" aria-pressed="${S.pickType === k}"><span style="display:flex;flex-direction:column"><b>${esc(T[k]?.name || k)}</b><span class="mute" dir="ltr" style="text-align:right">${esc(T[k]?.hours || '')}</span></span><span class="dot"></span></button>`).join('')}
   ${S.pickType !== 'night' ? `<label class="check"><input type="checkbox" id="pBetween" ${S.pickBetween ? 'checked' : ''}> دوامي Between (من 12 الظهر إلى 8 المساء)</label>` : ''}
-  <span class="lbl">مكانك في الشفت</span>
-  <div class="chips"><button class="chip ${S.pickRole === 'patrol' ? 'on' : ''}" data-act="prole" data-v="patrol">دوريات</button><button class="chip ${S.pickRole === 'cr' ? 'on' : ''}" data-act="prole" data-v="cr">غرفة التحكم (CR)</button></div>
   ${S.pickType === 'night' && night.length && S.pickRole === 'patrol' ? `<div class="note">شفت النايت يضيف نقاط إضافية: ${esc(night.join('، '))}</div>` : ''}
   ${S.pickRole === 'patrol' ? `<div class="grid3"><div class="stat"><b>${t.rounds || 0}</b><span>جولات</span></div><div class="stat"><b>${np}</b><span>نقطة بالجولة</span></div><div class="stat"><b>${t.minutes || 0}</b><span>دقيقة للجولة</span></div></div>` : ''}
   <button class="btn" data-act="next-start">التالي</button></div>`;
@@ -503,7 +503,7 @@ function chatMsgs(c) {
   return L.map(m => {
     const d = fDay(dayStr(new Date(m.at))); const sep = d !== last ? `<div class="cday">${esc(d)}</div>` : ''; last = d;
     const me = m.uid === S.user?.uid;
-    if (m.kind === 'posts') return sep + `<div class="msg posts"><b>التقسيمة · ${esc(m.from || '')} – ${esc(m.to || '')} · من ${me ? 'أنت' : esc(m.by)}</b>${(m.posts || []).map(p => `<div class="prow"><span>${esc(p.name)}</span><span class="pill">${esc(p.post)}</span></div>`).join('')}</div>`;
+    if (m.kind === 'posts') return sep + `<div class="msg posts"><b>التقسيمة · ${tm(m.at)} · من ${me ? 'أنت' : esc(m.by)}</b>${(m.posts || []).map(p => `<div class="prow"><span>${esc(p.name)}</span><span class="pill">${esc(p.post)}</span></div>`).join('')}</div>`;
     return sep + `<div class="msg${me ? ' me' : ''}"><b>${me ? 'أنت' : esc(m.by)}${m.role ? ' · ' + esc(m.role) : ''} · ${tm(m.at)}</b>${m.text ? `<span>${esc(m.text)}</span>` : ''}${m.photo ? imgTag(m.photo, 'cimg') : ''}</div>`;
   }).join('');
 }
@@ -521,30 +521,26 @@ const lastPosts = c => [...(S.chat || [])].reverse().find(m => m.ch === c && m.k
 const postsDue = c => { const l = lastPosts(c); const live = S.shifts.some(x => !x.endAt && (x.type === c || (c === 'am' && x.type === 'between'))); return live && (!l || Date.now() - l.at > 2 * 3600000) };
 const hm = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 function postsOpen() {
-  const c = chatCur(); const l = lastPosts(c);
-  const names = [...new Set(S.shifts.filter(x => !x.endAt && (x.type === c || (c === 'am' && x.type === 'between'))).map(x => x.staff))];
-  const rows = names.map(n => ({ name: n, post: l?.posts?.find(p => p.name === n)?.post || '' }));
-  const now = new Date(); now.setMinutes(0, 0, 0); const to = new Date(now.getTime() + 2 * 3600000);
-  S.chatDraft = $('#chatIn')?.value || '';
-  S.form = { kind: 'posts', ch: c, rows, from: hm(now), to: hm(to) }; drawPosts();
+  const c = chatCur(); S.chatDraft = $('#chatIn')?.value || '';
+  S.form = { kind: 'posts', ch: c, sel: null, map: {} }; drawPosts();
 }
-function readPosts() { const f = S.form; if (!f || f.kind !== 'posts') return; f.from = $('#poFrom')?.value || f.from; f.to = $('#poTo')?.value || f.to; f.rows.forEach((r, i) => { const el = $('#poP' + i); if (el) r.post = el.value }) }
 function drawPosts() {
   const f = S.form; const T = S.cfg.shiftTypes || {};
-  const others = [...new Set([...(S.cfg.staff || []), ...S.shifts.slice(0, 200).map(x => x.staff)])].filter(n => n && !f.rows.some(r => r.name === n)).sort();
+  const onShift = [...new Set(S.shifts.filter(x => !x.endAt && (x.type === f.ch || (f.ch === 'am' && x.type === 'between'))).map(x => x.staff))];
+  const names = [...new Set([...onShift, ...(S.cfg.staff || [])])].filter(Boolean);
+  const n = Object.keys(f.map).length;
   openSheet(`${head2('التقسيمة · ' + esc(T[f.ch]?.label || f.ch))}
-  <div class="choice"><div class="field"><label for="poFrom">من</label><input id="poFrom" type="time" value="${esc(f.from)}"></div><div class="field"><label for="poTo">إلى</label><input id="poTo" type="time" value="${esc(f.to)}"></div></div>
-  <span class="lbl">الموظفين ومكان كل واحد</span>
-  ${f.rows.length ? f.rows.map((r, i) => `<div class="prow2"><b>${esc(r.name)}</b><select id="poP${i}" aria-label="مكان ${esc(r.name)}"><option value="">اختر المكان</option>${POSTS.map(p => `<option ${r.post === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select><button class="btn2" data-act="posts-del" data-v="${i}" aria-label="شيل ${esc(r.name)}" style="min-height:44px">✕</button></div>`).join('') : '<span class="mute">ما فيه أحد بادئ شفت، ضيف الأسماء من تحت</span>'}
-  <div class="row" style="flex-wrap:nowrap"><select id="poAdd" style="flex:1;min-height:44px" aria-label="إضافة موظف"><option value="">+ إضافة اسم</option>${others.map(n => `<option>${esc(n)}</option>`).join('')}</select><button class="btn2" data-act="posts-add" style="min-height:44px">إضافة</button></div>
-  <button class="btn" data-act="posts-send">إرسال للدردشة</button>`);
+  <span class="lbl">1. اختر الاسم</span>
+  <div class="chips">${names.map(x => `<button class="chip pn${f.sel === x ? ' on' : ''}${f.map[x] ? ' set' : ''}" data-act="po-name" data-v="${esc(x)}">${esc(x)}${f.map[x] ? ` · <small>${esc(f.map[x])}</small>` : ''}</button>`).join('')}</div>
+  <span class="lbl">2. اختر مكانه${f.sel ? ': ' + esc(f.sel) : ''}</span>
+  <div class="chips">${POSTS.map(p => `<button class="chip${f.sel && f.map[f.sel] === p ? ' on' : ''}" data-act="po-post" data-v="${esc(p)}">${esc(p)}</button>`).join('')}</div>
+  <button class="btn" data-act="posts-send">إرسال${n ? ' (' + n + ')' : ''}</button>`);
 }
 async function postsSend() {
-  readPosts(); const f = S.form; if (!f) return;
-  const rows = f.rows.filter(r => r.post);
-  if (!rows.length) { toast('اختر مكان لكل موظف'); return }
-  if (rows.length < f.rows.length) { toast('باقي أسماء ما لها مكان'); return }
-  const m = { ch: f.ch, kind: 'posts', posts: rows, from: f.from, to: f.to, text: rows.map(r => r.name + ': ' + r.post).join(' | ').slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: S.role === 'management' ? 'الإدارة' : '', at: Date.now() };
+  const f = S.form; if (!f) return;
+  const rows = Object.entries(f.map).map(([name, post]) => ({ name, post }));
+  if (!rows.length) { toast('اختر الأسماء وأماكنهم أول'); return }
+  const m = { ch: f.ch, kind: 'posts', posts: rows, text: rows.map(r => r.name + ': ' + r.post).join(' | ').slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: S.role === 'management' ? 'الإدارة' : '', at: Date.now() };
   closeSheet();
   try { await W(() => addDoc(collection(db, 'chat'), m), 'انرسلت التقسيمة') } catch (e) { }
   chatScroll();
@@ -562,6 +558,7 @@ async function chatSend() {
   try { await W(() => addDoc(collection(db, 'chat'), m)) } catch (e) { S.chatDraft = t; }
   render(); chatScroll();
 }
+const hasCR = s => s.role === 'cr' || (s.cr && ((s.cr.code && s.cr.code !== 'none') || (s.cr.log || []).length || Object.values(s.cr.lobby || {}).some(v => v !== '' && v != null)));
 function vCR(sh) {
   const cr = sh.cr || {}; const lb = cr.lobby || {}; const H = openHandovers();
   return `<div class="wrap"><div class="hero">${shiftHead(sh)}<b style="font-size:22px">غرفة التحكم · Control Room</b></div>
@@ -715,7 +712,7 @@ function vBoard() {
   const { G, inc, tsk, hov } = group(); const T = S.cfg.shiftTypes || {};
   let req = 0, fin = 0, chk = 0, exp = 0, bad = 0;
   for (const s of G) { if (s.role === 'cr') continue; req += s.roundsRequired; const Pn = pts(s).length; for (const r of s.rounds || []) { const st = rStat(s, r); if (st === 'completed' || st === 'late') fin++; if (st === 'late' || st === 'incomplete' || st === 'overdue') bad++; exp += Pn; chk += doneIn(s, r.n) } }
-  const M = missed(G), PA = pointStats(G, 'pantry'), CR = G.filter(s => s.role === 'cr');
+  const M = missed(G), PA = pointStats(G, 'pantry'), CR = G.filter(hasCR);
   return `<div class="row"><div style="display:flex;flex-direction:column"><h1 style="font-size:clamp(22px,3vw,28px)">${esc(T[S.supType]?.name || '')} · ${esc(fDay(S.supDate))}</h1><span class="mute" dir="ltr" style="text-align:right">${esc(T[S.supType]?.hours || '')}</span></div><div class="row">${G.some(s => s.closingList) ? `<button class="btn2" style="border-color:var(--gold);color:var(--goldInk)" data-act="cl-print-g">طباعة تشييك الإغلاق</button>` : ''}<button class="btn" data-act="sup" data-v="report">${IC.dl} التقرير</button></div></div>
   ${supFilters()}
   <div class="kpis"><div class="kpi"><span>موظفين بالشفت</span><b>${G.length}</b></div><div class="kpi"><span>جولات منتهية / مطلوبة</span><b>${fin} / ${req}</b></div><div class="kpi"><span>تغطية النقاط</span><b>${exp ? Math.round(chk / exp * 100) : 0}%</b></div><div class="kpi"><span>جولات متأخرة أو ناقصة</span><b style="color:${bad ? 'var(--warnInk)' : 'inherit'}">${bad}</b></div><div class="kpi"><span>مشاكل مفتوحة</span><b style="color:${inc.some(i => i.status !== 'Closed') ? 'var(--bad)' : 'inherit'}">${inc.filter(i => i.status !== 'Closed').length}</b></div></div>
@@ -740,13 +737,13 @@ const SLE = { completed: 'completed', late: 'completed late', incomplete: 'incom
 function buildReport(date = S.supDate, type = S.supType) {
   const { G, inc, tsk, hov } = group(date, type); const T = S.cfg.shiftTypes[type] || {};
   const out = []; const L = (t, o = {}) => out.push({ t, ...o });
-  const patrol = G.filter(s => s.role !== 'cr'), CR = G.filter(s => s.role === 'cr');
+  const patrol = G.filter(s => s.role !== 'cr'), CR = G.filter(hasCR);
   L('Security Patrolling Report', { b: 1, h: 1 });
   L('Date: ' + fDayE(date));
   L('Shift: ' + (T.name || type) + ' (' + (T.hours || '') + ')');
   const nm = s => s.staff + (s.between ? ' (Between 12–8)' : '');
   L('Security Officers: ' + ([...new Set(patrol.map(nm))].join(' – ') || '—'));
-  if (CR.length) L('Control Room: ' + [...new Set(CR.map(nm))].join(' – '));
+
   L('');
   let n = 1;
   L(n++ + '. Control Room', { b: 1 });
@@ -1056,6 +1053,7 @@ const A = {
   seed: () => W(() => setDoc(doc(db, 'config', 'main'), { ...DEFAULT_CFG, updatedAt: Date.now() }), 'تم تجهيز الإعدادات'),
   ptype: b => { S.pickType = b.dataset.v; render() },
   prole: b => { S.pickRole = b.dataset.v; render() },
+  shtab: b => { S.shTab = b.dataset.v; render() },
   'next-start': () => { S.startStep = 'handover'; render(); scrollTo(0, 0) },
   'back-start': () => { S.startStep = 'type'; render() },
   start: () => startShift(),
@@ -1069,8 +1067,8 @@ const A = {
   'chat-ch': b => { S.chatDraft = $('#chatIn')?.value || ''; S.chatCh = b.dataset.v; render(); chatScroll() },
   'chat-send': () => chatSend(),
   'posts-open': () => postsOpen(),
-  'posts-add': () => { readPosts(); const v = $('#poAdd')?.value; if (v) { S.form.rows.push({ name: v, post: '' }); drawPosts() } },
-  'posts-del': b => { readPosts(); S.form.rows.splice(+b.dataset.v, 1); drawPosts() },
+  'po-name': b => { const f = S.form; f.sel = f.sel === b.dataset.v ? null : b.dataset.v; drawPosts() },
+  'po-post': b => { const f = S.form; if (!f.sel) { toast('اختر الاسم أول'); return } if (f.map[f.sel] === b.dataset.v) delete f.map[f.sel]; else f.map[f.sel] = b.dataset.v; f.sel = null; drawPosts() },
   'posts-send': () => postsSend(),
   'chat-unph': () => { S.chatDraft = $('#chatIn')?.value || ''; S.chatPhoto = null; render(); chatScroll() },
   'cl-note': b => clNoteOpen(b.dataset.v),
