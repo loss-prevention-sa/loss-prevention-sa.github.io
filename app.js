@@ -3,6 +3,8 @@ import { getAuth, onAuthStateChanged, signInAnonymously, signInWithEmailAndPassw
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, onSnapshot, arrayUnion, collection, query, orderBy, limit, where, writeBatch } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 /* ================= helpers ================= */
+const LANG = document.documentElement.lang === 'ar' ? 'ar' : 'en';
+const LANG_BTN = () => `<button class="btn2 langb" data-act="lang">${LANG === 'ar' ? 'English' : '\u0639\u0631\u0628\u064a'}</button>`;
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LS = { get(k) { try { return localStorage.getItem(k) } catch (e) { return null } }, set(k, v) { try { localStorage.setItem(k, v) } catch (e) { } } };
@@ -187,7 +189,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '30';
+const APP_V = '31';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -269,7 +271,7 @@ function render() {
   else if (S.view === 'code' && S.isMgr) body = vCode();
   else if (S.role === 'management') body = vSup();
   else body = vShift();
-  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${S.role === 'management' ? '<span class="pill" style="background:#B8934F;color:#141414">Management</span>' : S.role === 'supervisor' ? '<span class="pill mute">Supervisor</span>' : S.isAdmin ? '<span class="pill mute">Admin</span>' : ''}<button class="btn2" data-act="logout-ask" style="min-height:36px;padding:0 10px;font-size:13px">Sign out</button></div></div></header><main>${body}</main><nav class="tabs" aria-label="Sections"><div class="in" id="tabs"></div></nav>`;
+  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${S.role === 'management' ? '<span class="pill" style="background:#B8934F;color:#141414">Management</span>' : S.role === 'supervisor' ? '<span class="pill mute">Supervisor</span>' : S.isAdmin ? '<span class="pill mute">Admin</span>' : ''}${LANG_BTN()}<button class="btn2" data-act="logout-ask" style="min-height:36px;padding:0 10px;font-size:13px">Sign out</button></div></div></header><main>${body}</main><nav class="tabs" aria-label="Sections"><div class="in" id="tabs"></div></nav>`;
   renderNav(); hydrate();
 }
 function renderNav() {
@@ -282,7 +284,7 @@ function renderNav() {
   else if (S.isAdmin) t.push(['sup', 'Supervisor', IC.grid]);
   el.innerHTML = t.map(([v, l, i]) => `<button data-act="go" data-v="${v}" class="${S.view === v ? 'on' : ''}" aria-current="${S.view === v ? 'page' : 'false'}">${i}<span>${l}</span></button>`).join('');
 }
-const loginShell = inner => `<div class="login"><div class="frame"><div class="mark"><div class="rule"><i></i>${SHIELD(46)}<i></i></div><h1 class="wordmark serif">LOSS PREVENTION</h1></div><div style="display:flex;flex-direction:column;gap:14px;flex:1">${inner}</div></div></div>`;
+const loginShell = inner => `<div class="login"><div class="frame"><div style="display:flex;justify-content:flex-end">${LANG_BTN()}</div><div class="mark"><div class="rule"><i></i>${SHIELD(46)}<i></i></div><h1 class="wordmark serif">LOSS PREVENTION</h1></div><div style="display:flex;flex-direction:column;gap:14px;flex:1">${inner}</div></div></div>`;
 function vLogin() {
   const waiting = S.loginBusy && S.req?.status === 'pending';
   const slow = waiting && Date.now() - (S.req.at || 0) > 20000;
@@ -1069,6 +1071,7 @@ async function endShift() {
 
 /* ================= events ================= */
 const A = {
+  lang: () => { LS.set('lp_lang', LANG === 'ar' ? 'en' : 'ar'); location.reload() },
   go: b => { S.view = b.dataset.v; LS.set('lp_view', S.view); render(); scrollTo(0, 0); if (S.view === 'chat') chatScroll() },
   login: () => doLogin(),
   'adm-open': () => { S.adminForm = true; S.loginMsg = ''; render() },
@@ -1160,6 +1163,11 @@ document.addEventListener('change', async e => {
   else if (t.id === 'supType') { S.supType = t.value; render() }
 });
 document.addEventListener('input', e => {
+  const t0 = e.target;
+  if ((t0.tagName === 'TEXTAREA' || (t0.tagName === 'INPUT' && !['password', 'number', 'date', 'time', 'file', 'checkbox'].includes(t0.type))) && t0.dataset.dg == null) {
+    const bad = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/g; let w = t0.nextElementSibling?.classList?.contains('arwarn') ? t0.nextElementSibling : null;
+    if (bad.test(t0.value)) { t0.value = t0.value.replace(bad, ''); if (!w) { w = document.createElement('small'); w.className = 'arwarn'; w.textContent = 'English only'; t0.insertAdjacentElement('afterend', w) } clearTimeout(w._t); w._t = setTimeout(() => w.remove(), 3500) }
+  }
   const t = e.target; if (t.id === 'clNote' && S.ck) { S.ck.note = t.value; return }
   if (t.id === 'chatIn') { S.chatDraft = t.value; return }
   if (t.dataset.dg == null) return;

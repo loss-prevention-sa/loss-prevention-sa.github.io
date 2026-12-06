@@ -152,12 +152,13 @@ body.printing>*:not(#printArea){display:none!important}
 #poAdd{border:1px solid #CFC3AE;border-radius:8px;background:#fff;padding:0 8px;font-size:16px}
 .chip.pn.set{border-color:var(--gold);background:#FFFDF8}.chip.pn.on{background:var(--ink);color:#F5F1EA}.chip small{font-size:12px;color:var(--goldInk)}.chip.on small{color:var(--gold)}
 [hidden]{display:none!important}
+.arwarn{display:block;color:#A32D2D;font-size:12px;margin-top:4px;font-weight:600}.langb{min-height:36px!important;padding:0 10px!important;font-size:13px!important}
 </style>
 </head>
 <body>
 <div id="root"><div class="login"><div class="frame"><div class="mark"><span class="wordmark serif">LOSS PREVENTION</span><span class="mute">Loading…</span></div></div></div></div>
 <div class="sheet" id="sheet" hidden><button class="sheet-bg" data-act="close" aria-label="Close"></button><div class="sheet-card" role="dialog" aria-modal="true" id="sheetBody"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script type="module" src="app.js?v=30"></script>
+<script>(function(){var L="en";try{L=localStorage.getItem("lp_lang")||"en"}catch(e){}var d=document.documentElement;d.lang=L;d.dir=L==="ar"?"rtl":"ltr";var s=document.createElement("script");s.type="module";s.src=(L==="ar"?"app-ar.js":"app.js")+"?v=31";document.body.appendChild(s)})();</script>
 </body>
 </html>
