@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '41';
+const APP_V = '42';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -794,7 +794,7 @@ function buildReport(date = S.supDate, type = S.supType) {
   if (crPeople.length || codes.length || crLog.length || B.cr.length) {
     H('Control Room (CR)');
     if (crPeople.length) L(crPeople.join(' and ') + ' covered the Control Room (CR) during the shift, monitoring the CCTV system.');
-    for (const c of codes) L(c.code === 'red' ? 'Code Red 🔴 was reported during the shift.' : 'Code Yellow 🟡 was reported during the shift.');
+    for (const cd of [...new Set(codes.map(c => c.code))]) L(cd === 'red' ? 'Code Red 🔴 was reported during the shift.' : 'Code Yellow 🟡 was reported during the shift.');
     for (const l of crLog) L('• ' + tme(l.at) + ' – ' + l.text);
     for (const x of B.cr) L(x.t, x.o);
   }
