@@ -122,7 +122,7 @@ nav.tabs button.on{color:var(--ink)}nav.tabs button.on svg{color:var(--gold)}
 .sheet-card{position:relative;background:var(--bg);width:100%;max-width:640px;max-height:92vh;overflow:auto;border-radius:10px 10px 0 0;border-top:2px solid var(--gold);padding:18px 16px calc(28px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
 @media(min-width:700px){.sheet{align-items:center}.sheet-card{border-radius:8px;border:1.5px solid var(--gold)}}
 .zrow{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px;display:flex;flex-direction:column;gap:8px}
-#toast{position:fixed;inset:auto 16px calc(92px + env(safe-area-inset-bottom)) 16px;max-width:520px;margin:auto;background:var(--ink);color:#F5F1EA;padding:12px 16px;border-radius:4px;font-weight:600;text-align:center;z-index:20;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}
+#toast{position:fixed;inset:calc(10px + env(safe-area-inset-top)) 16px auto 16px;max-width:520px;margin:auto;background:var(--ink);color:#F5F1EA;padding:12px 16px;border-radius:4px;font-weight:600;text-align:center;z-index:20;opacity:0;transform:translateY(-16px);transition:.2s;pointer-events:none}
 #toast.show{opacity:1;transform:none}
 .subtabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}.subtabs button{flex:none}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute);font-size:12px}.stack td:empty{display:none}}
@@ -203,6 +203,6 @@ details.more[open]{display:flex;flex-direction:column;gap:12px}
 <div id="root"><div class="login"><div class="frame"><div class="mark"><span class="wordmark serif">LOSS PREVENTION</span><span class="mute">Loading…</span></div></div></div></div>
 <div class="sheet" id="sheet" hidden><button class="sheet-bg" data-act="close" aria-label="Close"></button><div class="sheet-card" role="dialog" aria-modal="true" id="sheetBody"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script>(function(){var L="en";try{L=localStorage.getItem("lp_lang")||"en"}catch(e){}var d=document.documentElement;d.lang=L;d.dir=L==="ar"?"rtl":"ltr";var s=document.createElement("script");s.type="module";s.src=(L==="ar"?"app-ar.js":"app.js")+"?v=56";document.body.appendChild(s)})();</script>
+<script>(function(){var L="en";try{L=localStorage.getItem("lp_lang")||"en"}catch(e){}var d=document.documentElement;d.lang=L;d.dir=L==="ar"?"rtl":"ltr";var s=document.createElement("script");s.type="module";s.src=(L==="ar"?"app-ar.js":"app.js")+"?v=57";document.body.appendChild(s)})();</script>
 </body>
 </html>

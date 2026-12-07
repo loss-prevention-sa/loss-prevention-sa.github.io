@@ -1,6 +1,6 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, onSnapshot, arrayUnion, collection, query, orderBy, limit, where, writeBatch } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, getDocs, onSnapshot, arrayUnion, collection, query, orderBy, limit, where, writeBatch } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 /* ================= helpers ================= */
 const LANG = document.documentElement.lang === 'ar' ? 'ar' : 'en';
@@ -117,7 +117,9 @@ const OLD_NIGHT = ['rest', 'spa', 'loading'];
 const zonesFor = type => (S.cfg?.zones || []).filter(z => !OLD_NIGHT.includes(z.id) && (z.kind !== 'night' || type === 'night'));
 const clItems = sh => (sh.closingList || []).flatMap(a => a.items.map(i => ({ ...i, area: a.name, aid: a.id })));
 const clAreaDone = (sh, a) => a.items.filter(i => sh.closing?.[i.id]).length;
-const openHandovers = () => S.handovers.filter(h => h.status === 'open');
+const testOn = () => !!S.isAdmin && LS.get('lp_test') === '1';
+const testIds = () => new Set(S.shifts.filter(x => x.test).map(x => x.id));
+const openHandovers = () => { const T = testIds(), on = testOn(); return S.handovers.filter(h => h.status === 'open' && T.has(h.shiftId) === on) };
 
 /* ================= photos ================= */
 const photoCache = new Map();
@@ -190,7 +192,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '56';
+const APP_V = '57';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -284,7 +286,7 @@ function _render() {
   else if (S.view === 'code' && S.isMgr) body = vCode();
   else if (S.role === 'management') body = vSup();
   else body = vShift();
-  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${S.role === 'management' ? '<span class="pill" style="background:#B8934F;color:#141414">الإدارة</span>' : S.role === 'supervisor' ? '<span class="pill mute">مشرف</span>' : S.isAdmin ? '<span class="pill mute">مسؤول</span>' : ''}${LANG_BTN()}<button class="btn2" data-act="logout-ask" style="min-height:36px;padding:0 10px;font-size:13px">خروج</button></div></div></header><main>${body}</main><nav class="tabs" aria-label="الأقسام"><div class="in" id="tabs"></div></nav>`;
+  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${testOn() ? '<span class="pill warn">🧪 تجربة</span>' : ''}${S.role === 'management' ? '<span class="pill" style="background:#B8934F;color:#141414">الإدارة</span>' : S.role === 'supervisor' ? '<span class="pill mute">مشرف</span>' : S.isAdmin ? '<span class="pill mute">مسؤول</span>' : ''}${LANG_BTN()}<button class="btn2" data-act="logout-ask" style="min-height:36px;padding:0 10px;font-size:13px">خروج</button></div></div></header><main>${body}</main><nav class="tabs" aria-label="الأقسام"><div class="in" id="tabs"></div></nav>`;
   renderNav(); hydrate();
 }
 function renderNav() {
@@ -385,9 +387,10 @@ function vStart() {
   ${S.pickType !== 'night' ? `<label class="check"><input type="checkbox" id="pBetween" ${S.pickBetween ? 'checked' : ''}> دوامي Between (من 12 الظهر إلى 8 المساء)</label>` : ''}
   ${S.pickType === 'night' && night.length && S.pickRole === 'patrol' ? `<div class="note">شفت النايت يضيف نقاط إضافية: ${esc(night.join('، '))}</div>` : ''}
   ${S.pickRole === 'patrol' ? `<div class="grid3"><div class="stat"><b>${t.rounds || 0}</b><span>جولات</span></div><div class="stat"><b>${np}</b><span>نقطة بالجولة</span></div><div class="stat"><b>${t.minutes || 0}</b><span>دقيقة للجولة</span></div></div>` : ''}
+  ${S.isAdmin ? `<label class="check" style="background:${testOn() ? 'var(--warnBg)' : 'transparent'};border-radius:4px;padding:0 8px"><input type="checkbox" data-act="test-tg" ${testOn() ? 'checked' : ''}> 🧪 وضع تجربة (ما يدخل التقارير ولا يرسل إشعارات)</label>` : ''}
   <button class="btn" data-act="next-start">التالي</button></div>`;
 }
-const eqTaker = (type, date) => S.shifts.filter(x => x.type === type && x.date === date && x.eqTaker && !x.endAt && !isStale(x)).sort((a, b) => a.startAt - b.startAt)[0];
+const eqTaker = (type, date) => S.shifts.filter(x => x.type === type && x.date === date && !!x.test === testOn() && x.eqTaker && !x.endAt && !isStale(x)).sort((a, b) => a.startAt - b.startAt)[0];
 function vHandoverIn() {
   const H = openHandovers(); const tk = eqTaker(S.pickType, shiftDate(S.pickType, Date.now())); const eq = tk ? [] : (S.cfg.equipment || []);
   return `<div class="wrap">
@@ -421,10 +424,10 @@ async function autoEnd() {
     setTimeout(() => pushSync(), 2500);
   }
   const G = {};
-  for (const x of S.shifts) { if (x.between) continue; const e = shiftEnd(x); if (!e || now < e || now - e > 6 * 3600000) continue; G[x.type + '_' + x.date] = x }
+  for (const x of S.shifts) { if (x.between || x.test) continue; const e = shiftEnd(x); if (!e || now < e || now - e > 6 * 3600000) continue; G[x.type + '_' + x.date] = x }
   for (const k in G) {
     const x = G[k];
-    if (S.shifts.some(y => y.type === x.type && y.date === x.date && !y.between && !y.endAt && !isStale(y))) continue;
+    if (S.shifts.some(y => y.type === x.type && y.date === x.date && !y.between && !y.test && !y.endAt && !isStale(y))) continue;
     if (LS.get('rp_' + k)) continue; LS.set('rp_' + k, '1');
     postReport(x.type, x.date);
   }
@@ -686,7 +689,7 @@ function vTask() {
 
 /* ---------- supervisor ---------- */
 function group(date = S.supDate, type = S.supType) {
-  const G = S.shifts.filter(s => s.date === date && (s.type === type || (s.between && (type === 'am' || type === 'pm')))).sort((a, b) => a.startAt - b.startAt);
+  const G = S.shifts.filter(s => s.date === date && !!s.test === testOn() && (s.type === type || (s.between && (type === 'am' || type === 'pm')))).sort((a, b) => a.startAt - b.startAt);
   const ids = new Set(G.map(s => s.id));
   const inc = S.incidents.filter(i => ids.has(i.shiftId));
   const tsk = S.tasks.filter(t => ids.has(t.shiftId));
@@ -1152,6 +1155,16 @@ function readSettings() {
 }
 
 /* ---------- shift actions ---------- */
+async function wipeTest() {
+  if (S.user?.uid !== OWNER_UID) return;
+  if (($('#wipeTxt')?.value || '').trim() !== 'DELETE') { toast('اكتب DELETE'); return }
+  closeSheet(); let n = 0;
+  for (const c of ['shifts', 'incidents', 'tasks', 'handovers', 'chat', 'photos']) {
+    try { const q = await getDocs(collection(db, c)); for (const d of q.docs) { await deleteDoc(d.ref); n++ } } catch (e) { console.log('[LP] wipe', c, e) }
+  }
+  toast('انحذف ' + n); console.log('[LP] wiped', n);
+}
+function wipeSheet() { if (S.user?.uid !== OWNER_UID) return; openSheet(`${head2('حذف بيانات التجارب')}<span class="mute">يحذف كل الشفتات والملاحظات والمهام والتسليم والدردشة والصور. ما يرجع.</span><div class="field"><label for="wipeTxt">اكتب DELETE للتأكيد</label><input id="wipeTxt" dir="ltr"></div><button class="btn btn-bad" data-act="wipe-go">حذف نهائي</button>`) }
 async function startShift() {
   if (myShift()) return;
   try { unlockAudio(); if (window.Notification && Notification.permission === 'default') Notification.requestPermission() } catch (e) { }
@@ -1163,6 +1176,7 @@ async function startShift() {
   if (type !== 'night' && S.pickBetween) { d.between = true; d.hours = '12:00 PM – 08:00 PM' }
   S.pickBetween = false;
   if (tk0) d.equipIn = []; else d.eqTaker = true;
+  if (testOn()) d.test = true;
   if (S.pickRole === 'patrol') { d.closingList = S.cfg.closing || CLOSING; d.closing = {} }
   S.startStep = 'type'; S.equip = {};
   try { await W(() => addDoc(collection(db, 'shifts'), d), 'بدأ الشفت'); setTimeout(() => pushSync(), 2500) } catch (e) { }
@@ -1179,8 +1193,8 @@ async function endShift() {
   try {
     if (text) for (const l of lines(text)) await addDoc(collection(db, 'handovers'), { text: l, by: S.me, at: Date.now(), shiftId: sh.id, date: sh.date, type: sh.type, status: 'open' });
     await W(() => updateDoc(doc(db, 'shifts', sh.id), d), 'انتهى الشفت – يعطيك العافية');
-    const others = S.shifts.filter(x => x.id !== sh.id && x.type === sh.type && x.date === sh.date && !x.endAt && !x.between && !isStale(x));
-    if (!others.length && !sh.between) { LS.set('rp_' + sh.type + '_' + sh.date, '1'); postReport(sh.type, sh.date) }
+    const others = S.shifts.filter(x => x.id !== sh.id && x.type === sh.type && x.date === sh.date && !x.endAt && !x.between && !!x.test === !!sh.test && !isStale(x));
+    if (!others.length && !sh.between && !sh.test) { LS.set('rp_' + sh.type + '_' + sh.date, '1'); postReport(sh.type, sh.date) }
     setTimeout(() => pushSync(), 2500);
     openReport(sh.date, sh.type);
   } catch (e) { }
@@ -1241,6 +1255,8 @@ const A = {
   'end-shift': () => { const sh = myShift(); if (!sh || !S.isAdmin) return; if (sh.between && !S.isAdmin) { toast('دوام Between ينقفل لحاله'); return } { const e = shiftEnd(sh); if (!S.isAdmin && e && Date.now() < e - EARLY) { toast('ما تقدر تنهي الشفت قبل الساعة ' + tm(e - EARLY)); return } } const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
     confirmSheet('إنهاء الشفت؟', sh.role === 'cr' ? 'غرفة التحكم' : `الجولات المنفذة ${n} من ${sh.roundsRequired}.${curRound(sh) ? ' الجولة الجارية بتنتهي.' : ''}${clLeft ? ' باقي ' + clLeft + ' بند في تشييك الإغلاق ما انشيكت.' : ''}`, 'end-shift-ok', 'إنهاء الشفت', `<div class="field"><label for="esHo">بنود تسليم للشفت الجاي (بند بكل سطر، اختياري)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> سلّمت العهدة كاملة</label>' : ''}`) },
   'end-shift-ok': () => endShift(),
+  'test-tg': () => { LS.set('lp_test', testOn() ? '0' : '1'); render() },
+  'wipe-go': () => wipeTest(),
   'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => incCat(b.dataset.v), 'fcat-back': () => { $('#catStep').hidden = false; $('#formStep').hidden = true },
   fq: b => { const t = $('#fDesc'); t.value = t.value.trim() ? t.value.trim().replace(/[.,]$/, '') + ', ' + b.dataset.v : b.dataset.v },
   floc: b => { const v = b.dataset.v; document.querySelectorAll('#locChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#locOther').hidden = v !== ''; $('#villaBox').hidden = v !== 'Villa'; $('#fLoc').value = v; if (v === '') $('#fLoc').focus(); if (v === 'Villa') $('#fVilla').focus() },
@@ -1348,7 +1364,7 @@ async function pushEnable() {
     LS.set('lp_push', '1'); await pushSync('تم تفعيل الإشعارات ✅'); toast('تم تفعيل الإشعارات'); render();
   } catch (e) { console.error(e); toast('تعذر تفعيل الإشعارات') }
 }
-const notify = (to, title, body) => { if (!S.user) return; pushPost('/notify', { to, title, body: String(body || '').slice(0, 180), except: S.user.uid }) };
+const notify = (to, title, body) => { if (!S.user || myShift()?.test || testOn()) return; pushPost('/notify', { to, title, body: String(body || '').slice(0, 180), except: S.user.uid }) };
 const pushCard = () => pushOn() ? '' : `<button class="item" data-act="push-on" style="border-color:var(--gold)"><span class="tx"><b>🔔 فعّل الإشعارات</b><span class="mute">عشان يوصلك تنبيه حتى لو الجوال مقفول</span></span><span class="pill warn">تفعيل</span></button>`;
 /* ================= ticking ================= */
 let lastSup = 0, lastAE = 0;
@@ -1359,6 +1375,7 @@ setInterval(() => {
   const se = document.querySelector('[data-shend]'); if (se) se.textContent = hhmm(+se.dataset.shend - Date.now());
   const cd = document.querySelector('[data-cldl]'); if (cd) cd.textContent = hhmm(+cd.dataset.cldl - Date.now());
   clAlarmTick();
+  if (location.hash === '#wipe' && S.cfg && S.user) { history.replaceState(null, '', location.pathname + location.search); wipeSheet() }
   if (Date.now() - lastAE > 15000) { lastAE = Date.now(); autoEnd() }
   if (S.view === 'code') tickCode();
   if (S.view === 'sup' && S.sup === 'board' && !S.sheetOpen && Date.now() - lastSup > 30000 && !['SELECT', 'INPUT'].includes(document.activeElement?.tagName)) { lastSup = Date.now(); render() }
