@@ -197,7 +197,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '60';
+const APP_V = '61';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -309,7 +309,7 @@ const loginShell = inner => `<div class="login"><div class="frame"><div style="d
 function vLogin() {
   const waiting = S.loginBusy && S.req?.status === 'pending';
   const slow = waiting && Date.now() - (S.req.at || 0) > 20000;
-  return loginShell(`<h2 style="font-size:19px">Sign in</h2>
+  return loginShell(`${installCard()}<h2 style="font-size:19px">Sign in</h2>
   ${S.loginMsg ? `<div class="note">${esc(S.loginMsg)}</div>` : ''}
   <div class="field"><label for="lgName">Employee ID</label><input id="lgName" dir="ltr" inputmode="numeric" autocomplete="username" value="${esc(LS.get('lp_id') || '')}"></div>
   <div class="field"><label for="lgD0">Login code</label><div class="digits">${[0, 1, 2, 3, 4, 5].map(i => `<input id="lgD${i}" inputmode="numeric" maxlength="1" aria-label="Digit ${i + 1}" data-dg="${i}" autocomplete="one-time-code">`).join('')}</div></div>
@@ -385,7 +385,7 @@ function vStart() {
   const t = T[S.pickType] || {};
   const np = zonesFor(S.pickType).reduce((a, z) => a + (z.points || []).length, 0);
   const night = zonesFor('night').filter(z => z.kind === 'night').map(z => z.name);
-  return `<div class="wrap fit">${pushCard()}
+  return `<div class="wrap fit">${isStandalone() ? pushCard() : installCard()}
   <div class="hero"><span class="sub">${new Date().getHours() < 12 ? 'Good morning' : 'Good evening'}</span><b style="font-size:24px">${esc(S.me)}</b><span class="sub">${esc(fD.format(new Date()))}</span></div>
   <h1 style="font-size:18px">Choose your shift</h1>
   ${TYPES.map(k => `<button class="opt ${S.pickType === k ? 'on' : ''}" data-act="ptype" data-v="${k}" aria-pressed="${S.pickType === k}"><span style="display:flex;flex-direction:column"><b>${esc(T[k]?.name || k)}</b><span class="mute" dir="ltr" style="text-align:start">${esc(T[k]?.hours || '')}</span></span><span class="dot"></span></button>`).join('')}
@@ -1279,6 +1279,7 @@ const A = {
   'end-shift': () => { const sh = myShift(); if (!sh || !S.isAdmin) return; if (sh.between && !S.isAdmin) { toast('Between shift closes automatically'); return } { const e = shiftEnd(sh); if (!S.isAdmin && e && Date.now() < e - EARLY) { toast('You can’t end the shift before ' + tm(e - EARLY)); return } } const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
     confirmSheet('End shift?', sh.role === 'cr' ? 'Control Room' : `Rounds done ${n} of ${sh.roundsRequired}.${curRound(sh) ? ' The current round will end.' : ''}${clLeft ? ' ' + clLeft + ' closing checklist items not checked.' : ''}`, 'end-shift-ok', 'End shift', `<div class="field"><label for="esHo">Handover items for the next shift (one per line, optional)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> Equipment handed over complete</label>' : ''}`) },
   'end-shift-ok': () => endShift(),
+  install: () => installApp(),
   'test-tg': () => { LS.set('lp_test', testOn() ? '0' : '1'); render() },
   'wipe-go': () => wipeTest(),
   'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => incCat(b.dataset.v), 'fcat-back': () => { $('#catStep').hidden = false; $('#formStep').hidden = true },
@@ -1359,6 +1360,18 @@ document.addEventListener('keydown', e => {
 /* ================= push notifications ================= */
 const PUSH = 'https://lp-push.baselbadawood17.workers.dev', PT = 'lp-7f3a9c21';
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+let DEFER = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); DEFER = e });
+addEventListener('appinstalled', () => { DEFER = null; toast('App installed ✅') });
+const installCard = () => isStandalone() ? '' : `<button class="next" data-act="install" style="min-height:58px"><b>📲 Install the app</b><span>To your Home Screen · works like a real app</span></button>`;
+async function installApp() {
+  if (DEFER) { try { DEFER.prompt(); const c = await DEFER.userChoice; DEFER = null; if (c.outcome === 'accepted') toast('App installed ✅') } catch (e) { } return }
+  const SH = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0A84FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-5px"><path d="M12 3v12"/><path d="m8 7 4-4 4 4"/><path d="M5 11v9h14v-9"/></svg>`;
+  if (isIOS) openSheet(`${head2('Install the app')}<span class="mute">iPhone doesn’t allow one‑tap install, but it’s just three steps:</span>
+  <div class="card" style="gap:14px;font-size:17px"><span>1. Tap the Share button ${SH} at the bottom of the screen</span><span>2. Scroll down and choose <b>“Add to Home Screen”</b> ➕</span><span>3. Tap <b>“Add”</b> at the top</span></div>
+  <span class="mute">Then open the app from its Home Screen icon and sign in there.</span><div class="install-arrow">⬇</div>`);
+  else openSheet(`${head2('Install the app')}<div class="card" style="gap:12px;font-size:17px"><span>1. Tap the browser menu ⋮ at the top</span><span>2. Choose <b>“Install app”</b> or <b>“Add to Home Screen”</b></span></div>`);
+}
 const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const pushOn = () => LS.get('lp_push') === '1' && window.Notification && Notification.permission === 'granted';
 const pushPost = (path, b) => fetch(PUSH + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-lp': PT }, body: JSON.stringify(b) }).then(r => r.json()).catch(() => null);

@@ -197,7 +197,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '60';
+const APP_V = '61';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -309,7 +309,7 @@ const loginShell = inner => `<div class="login"><div class="frame"><div style="d
 function vLogin() {
   const waiting = S.loginBusy && S.req?.status === 'pending';
   const slow = waiting && Date.now() - (S.req.at || 0) > 20000;
-  return loginShell(`<h2 style="font-size:19px">تسجيل الدخول</h2>
+  return loginShell(`${installCard()}<h2 style="font-size:19px">تسجيل الدخول</h2>
   ${S.loginMsg ? `<div class="note">${esc(S.loginMsg)}</div>` : ''}
   <div class="field"><label for="lgName">الرقم الوظيفي (ID)</label><input id="lgName" dir="ltr" inputmode="numeric" autocomplete="username" value="${esc(LS.get('lp_id') || '')}"></div>
   <div class="field"><label for="lgD0">رمز الدخول</label><div class="digits">${[0, 1, 2, 3, 4, 5].map(i => `<input id="lgD${i}" inputmode="numeric" maxlength="1" aria-label="رقم ${i + 1}" data-dg="${i}" autocomplete="one-time-code">`).join('')}</div></div>
@@ -385,7 +385,7 @@ function vStart() {
   const t = T[S.pickType] || {};
   const np = zonesFor(S.pickType).reduce((a, z) => a + (z.points || []).length, 0);
   const night = zonesFor('night').filter(z => z.kind === 'night').map(z => z.name);
-  return `<div class="wrap fit">${pushCard()}
+  return `<div class="wrap fit">${isStandalone() ? pushCard() : installCard()}
   <div class="hero"><span class="sub">${new Date().getHours() < 12 ? 'صباح الخير' : 'مساء الخير'}</span><b style="font-size:24px">${esc(S.me)}</b><span class="sub">${esc(fD.format(new Date()))}</span></div>
   <h1 style="font-size:18px">اختر الشفت</h1>
   ${TYPES.map(k => `<button class="opt ${S.pickType === k ? 'on' : ''}" data-act="ptype" data-v="${k}" aria-pressed="${S.pickType === k}"><span style="display:flex;flex-direction:column"><b>${esc(T[k]?.name || k)}</b><span class="mute" dir="ltr" style="text-align:start">${esc(T[k]?.hours || '')}</span></span><span class="dot"></span></button>`).join('')}
@@ -1279,6 +1279,7 @@ const A = {
   'end-shift': () => { const sh = myShift(); if (!sh || !S.isAdmin) return; if (sh.between && !S.isAdmin) { toast('دوام Between ينقفل لحاله'); return } { const e = shiftEnd(sh); if (!S.isAdmin && e && Date.now() < e - EARLY) { toast('ما تقدر تنهي الشفت قبل الساعة ' + tm(e - EARLY)); return } } const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
     confirmSheet('إنهاء الشفت؟', sh.role === 'cr' ? 'غرفة التحكم' : `الجولات المنفذة ${n} من ${sh.roundsRequired}.${curRound(sh) ? ' الجولة الجارية بتنتهي.' : ''}${clLeft ? ' باقي ' + clLeft + ' بند في تشييك الإغلاق ما انشيكت.' : ''}`, 'end-shift-ok', 'إنهاء الشفت', `<div class="field"><label for="esHo">بنود تسليم للشفت الجاي (بند بكل سطر، اختياري)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> سلّمت العهدة كاملة</label>' : ''}`) },
   'end-shift-ok': () => endShift(),
+  install: () => installApp(),
   'test-tg': () => { LS.set('lp_test', testOn() ? '0' : '1'); render() },
   'wipe-go': () => wipeTest(),
   'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => incCat(b.dataset.v), 'fcat-back': () => { $('#catStep').hidden = false; $('#formStep').hidden = true },
@@ -1359,6 +1360,18 @@ document.addEventListener('keydown', e => {
 /* ================= push notifications ================= */
 const PUSH = 'https://lp-push.baselbadawood17.workers.dev', PT = 'lp-7f3a9c21';
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+let DEFER = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); DEFER = e });
+addEventListener('appinstalled', () => { DEFER = null; toast('تم تثبيت التطبيق ✅') });
+const installCard = () => isStandalone() ? '' : `<button class="next" data-act="install" style="min-height:58px"><b>📲 ثبّت التطبيق</b><span>على الشاشة الرئيسية · يشتغل زي التطبيقات</span></button>`;
+async function installApp() {
+  if (DEFER) { try { DEFER.prompt(); const c = await DEFER.userChoice; DEFER = null; if (c.outcome === 'accepted') toast('تم تثبيت التطبيق ✅') } catch (e) { } return }
+  const SH = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0A84FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-5px"><path d="M12 3v12"/><path d="m8 7 4-4 4 4"/><path d="M5 11v9h14v-9"/></svg>`;
+  if (isIOS) openSheet(`${head2('تثبيت التطبيق')}<span class="mute">الآيفون ما يسمح بالتثبيت بضغطة وحدة، بس هي ثلاث خطوات:</span>
+  <div class="card" style="gap:14px;font-size:17px"><span>1. اضغط زر المشاركة ${SH} تحت في الشاشة</span><span>2. انزل واختر <b>«إضافة إلى الشاشة الرئيسية»</b> ➕</span><span>3. اضغط <b>«إضافة»</b> فوق</span></div>
+  <span class="mute">بعدها افتح التطبيق من أيقونته في الشاشة الرئيسية وسجل دخول من هناك.</span><div class="install-arrow">⬇</div>`);
+  else openSheet(`${head2('تثبيت التطبيق')}<div class="card" style="gap:12px;font-size:17px"><span>1. اضغط قائمة المتصفح ⋮ فوق</span><span>2. اختر <b>«تثبيت التطبيق»</b> أو <b>«إضافة إلى الشاشة الرئيسية»</b></span></div>`);
+}
 const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const pushOn = () => LS.get('lp_push') === '1' && window.Notification && Notification.permission === 'granted';
 const pushPost = (path, b) => fetch(PUSH + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-lp': PT }, body: JSON.stringify(b) }).then(r => r.json()).catch(() => null);
