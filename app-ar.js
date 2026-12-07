@@ -197,7 +197,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '59';
+const APP_V = '60';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -392,7 +392,7 @@ function vStart() {
   ${S.pickType !== 'night' ? `<label class="check"><input type="checkbox" id="pBetween" ${S.pickBetween ? 'checked' : ''}> دوامي Between (من 12 الظهر إلى 8 المساء)</label>` : ''}
   ${S.pickType === 'night' && night.length && S.pickRole === 'patrol' ? `<div class="note">شفت النايت يضيف نقاط إضافية: ${esc(night.join('، '))}</div>` : ''}
   ${S.pickRole === 'patrol' ? `<div class="grid3"><div class="stat"><b>${t.rounds || 0}</b><span>جولات</span></div><div class="stat"><b>${np}</b><span>نقطة بالجولة</span></div><div class="stat"><b>${t.minutes || 0}</b><span>دقيقة للجولة</span></div></div>` : ''}
-  ${S.isAdmin ? `<label class="check" style="background:${testOn() ? 'var(--warnBg)' : 'transparent'};border-radius:4px;padding:0 8px"><input type="checkbox" data-act="test-tg" ${testOn() ? 'checked' : ''}> 🧪 وضع تجربة (ما يدخل التقارير ولا يرسل إشعارات)</label>` : ''}
+  ${S.isAdmin ? `<label class="check" style="background:${testOn() ? 'var(--warnBg)' : 'transparent'};border-radius:4px;padding:0 8px"><input type="checkbox" data-act="test-tg" ${testOn() ? 'checked' : ''}> <span style="display:flex;flex-direction:column;line-height:1.3">🧪 وضع تجربة<span class="mute" style="font-size:12px;font-weight:400">ما يدخل التقارير ولا يرسل إشعارات</span></span></label>` : ''}
   <button class="btn" data-act="next-start">التالي</button></div>`;
 }
 const eqTaker = (type, date) => S.shifts.filter(x => x.type === type && x.date === date && !!x.test === testOn() && x.eqTaker && !x.endAt && !isStale(x)).sort((a, b) => a.startAt - b.startAt)[0];
