@@ -197,7 +197,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '61';
+const APP_V = '62';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -296,7 +296,7 @@ function _render() {
 }
 function renderNav() {
   const el = $('#tabs'); if (!el) return;
-  const un = TYPES.reduce((n, c) => n + chatUnread(c), 0);
+  const un = CHS.reduce((n, c) => n + chatUnread(c), 0);
   const CH = ['chat', 'Chat' + (un ? ` <b class="nb">${un > 9 ? '9+' : un}</b>` : ''), IC.chat];
   const hn = openHandovers().length;
   let t = [['shift', 'Shift', IC.shield], CH, ['inc', 'Notes & Tasks' + (hn ? ` <b class="nb">${hn > 9 ? '9+' : hn}</b>` : ''), IC.flag]];
@@ -597,12 +597,13 @@ function chatMsgs(c) {
     return sep + `<div class="msg${me ? ' me' : ''}"><b>${me ? 'You' : esc(m.by)}${m.role ? ' · ' + esc(m.role) : ''} · ${tm(m.at)}</b>${m.text ? `<span>${esc(m.text)}</span>` : ''}${m.photo ? imgTag(m.photo, 'cimg') : ''}</div>`;
   }).join('');
 }
-function chatTabs() { const T = S.cfg.shiftTypes || {}, c = chatCur(); return TYPES.map(k => { const u = chatUnread(k); return `<button class="chip ${c === k ? 'on' : ''}" data-act="chat-ch" data-v="${k}">${esc(T[k]?.label || k)}${u && k !== c ? ` <b class="nb">${u}</b>` : ''}</button>` }).join('') }
+const CHS = ['all', ...TYPES];
+function chatTabs() { const T = { ...(S.cfg.shiftTypes || {}), all: { label: '📢 All' } }, c = chatCur(); return CHS.map(k => { const u = chatUnread(k); return `<button class="chip ${c === k ? 'on' : ''}" data-act="chat-ch" data-v="${k}">${esc(T[k]?.label || k)}${u && k !== c ? ` <b class="nb">${u}</b>` : ''}</button>` }).join('') }
 function vChat() {
   const c = chatCur(); LS.set('lp_chat_' + c, Date.now());
-  return `<div class="wrap chatw"><div class="chips" id="chatTabs">${chatTabs()}</div><span class="mute">Shift chat ${esc(S.cfg.shiftTypes?.[c]?.name || c)} · visible to the whole team and management</span>
-  ${postsDue(c) ? `<div class="note">It’s been 2+ hours since the last rotation, post a new one</div>` : ''}
-  <button class="btn2" style="border-color:var(--gold);color:var(--goldInk)" data-act="posts-open">+ Post rotation (every 2 hours)</button>
+  return `<div class="wrap chatw"><div class="chips" id="chatTabs">${chatTabs()}</div><span class="mute">${c === 'all' ? 'Messages for all shifts · everyone gets them' : 'Shift chat ' + esc(S.cfg.shiftTypes?.[c]?.name || c) + ' · visible to the whole team and management'}</span>
+  ${c !== 'all' && postsDue(c) ? `<div class="note">It’s been 2+ hours since the last rotation, post a new one</div>` : ''}
+  ${c !== 'all' ? `<button class="btn2" style="border-color:var(--gold);color:var(--goldInk)" data-act="posts-open">+ Post rotation (every 2 hours)</button>` : ''}
   <div class="clist" id="chatList" data-c="${c}">${chatMsgs(c)}</div>
   <div class="cbox">${S.chatPhoto ? `<div class="photos">${imgTag(S.chatPhoto)}<button class="btn2" data-act="chat-unph" style="min-height:36px">Remove photo</button></div>` : ''}<div class="crow"><textarea id="chatIn" rows="1" placeholder="Type a message…">${esc(S.chatDraft)}</textarea><label class="cph" aria-label="Attach photo">Photo<input type="file" accept="image/*" data-up="chat"></label><button class="btn" data-act="chat-send" style="min-height:44px">Send</button></div></div></div>`;
 }
@@ -645,7 +646,7 @@ async function chatSend() {
   if (S.chatUploading) { toast('Wait for the photo to upload'); return }
   const m = { ch: chatCur(), text: t.slice(0, 1000), photo: S.chatPhoto || null, by: S.me, uid: S.user.uid, role: S.role === 'management' ? 'Management' : '', at: Date.now() };
   S.chatDraft = ''; S.chatPhoto = null; const inp = $('#chatIn'); if (inp) inp.value = '';
-  try { await W(() => addDoc(collection(db, 'chat'), m)); notify('ch:' + m.ch, 'Chat ' + (S.cfg.shiftTypes?.[m.ch]?.label || m.ch), S.me + ': ' + (t || 'Photo')) } catch (e) { S.chatDraft = t; }
+  try { await W(() => addDoc(collection(db, 'chat'), m)); notify(m.ch === 'all' ? 'all' : 'ch:' + m.ch, m.ch === 'all' ? '📢 Message to all' : 'Chat ' + (S.cfg.shiftTypes?.[m.ch]?.label || m.ch), S.me + ': ' + (t || 'Photo')) } catch (e) { S.chatDraft = t; }
   render(); chatScroll();
 }
 const hasCR = s => s.role === 'cr' || (s.cr && ((s.cr.code && s.cr.code !== 'none') || (s.cr.log || []).length || Object.values(s.cr.lobby || {}).some(v => v !== '' && v != null)));
