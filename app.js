@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '49';
+const APP_V = '50';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -523,7 +523,7 @@ async function printClosing(list) {
   }
   let el = $('#printArea'); if (!el) { el = document.createElement('div'); el.id = 'printArea'; document.body.appendChild(el) }
   el.innerHTML = `<div class="pr-bar"><button class="btn2" data-act="pr-close">Back</button><button class="btn" data-act="pr-go">Print / PDF</button></div>${h}`;
-  el.hidden = false; document.body.classList.add('printing'); scrollTo(0, 0);
+  el.hidden = false; document.body.classList.add('printing'); ($('#root')||{}).scrollTop = 0;
   const ids = [...el.querySelectorAll('img[data-ph]')].map(i => i.dataset.ph);
   await Promise.all(ids.map(async id => { const d = await photoData(id); el.querySelectorAll(`img[data-ph="${CSS.escape(id)}"]`).forEach(x => { if (d) x.src = d }) }));
 }
@@ -1141,7 +1141,7 @@ function openReport(date, type) {
 /* ================= events ================= */
 const A = {
   lang: () => { LS.set('lp_lang', LANG === 'ar' ? 'en' : 'ar'); location.reload() },
-  go: b => { S.view = b.dataset.v; LS.set('lp_view', S.view); render(); scrollTo(0, 0); if (S.view === 'chat') chatScroll() },
+  go: b => { S.view = b.dataset.v; LS.set('lp_view', S.view); render(); ($('#root')||{}).scrollTop = 0; if (S.view === 'chat') chatScroll() },
   login: () => doLogin(),
   'adm-open': () => { S.adminForm = true; S.loginMsg = ''; render() },
   'adm-close': () => { S.adminForm = false; S.loginMsg = ''; render() },
@@ -1152,7 +1152,7 @@ const A = {
   ptype: b => { S.pickType = b.dataset.v; render() },
   prole: b => { S.pickRole = b.dataset.v; render() },
   shtab: b => { S.shTab = b.dataset.v; render() },
-  'next-start': () => { S.startStep = 'handover'; render(); scrollTo(0, 0) },
+  'next-start': () => { S.startStep = 'handover'; render(); ($('#root')||{}).scrollTop = 0 },
   'back-start': () => { S.startStep = 'type'; render() },
   start: () => startShift(),
   'start-round': () => startRound(),
@@ -1199,9 +1199,9 @@ const A = {
   'inc-note': b => { S.form = { kind: 'note', id: b.dataset.v }; openSheet(`${head2('Follow-up note')}<div class="field"><label for="ntText">Note</label><textarea id="ntText"></textarea></div><button class="btn" data-act="note-save">Save</button>`) },
   'note-save': () => { const id = S.form?.id; const t = $('#ntText').value.trim(); if (!t) { toast('Write the note'); return } closeSheet(); W(() => updateDoc(doc(db, 'incidents', id), { notes: arrayUnion({ at: Date.now(), by: S.me, text: t }) }), 'Saved').catch(() => { }) },
   'inc-close': b => W(() => updateDoc(doc(db, 'incidents', b.dataset.v), { status: 'Closed', closedBy: S.me, closedAt: Date.now(), updatedAt: Date.now() }), 'Issue closed').catch(() => { }),
-  'arch-view': b => { S.supDate = b.dataset.d; S.supType = b.dataset.t; S.sup = 'report'; render(); scrollTo(0, 0) },
+  'arch-view': b => { S.supDate = b.dataset.d; S.supType = b.dataset.t; S.sup = 'report'; render(); ($('#root')||{}).scrollTop = 0 },
   'arch-pdf': b => { S.supDate = b.dataset.d; S.supType = b.dataset.t; makePdf(b) },
-  sup: b => { S.sup = b.dataset.v; S.view = 'sup'; render(); scrollTo(0, 0) },
+  sup: b => { S.sup = b.dataset.v; S.view = 'sup'; render(); ($('#root')||{}).scrollTop = 0 },
   settings: () => openSettings(),
   zadd: () => { S.form.cfg = readSettings(); S.form.cfg.zones.push({ id: 'z' + uid(), name: '', kind: 'normal', points: [] }); drawSettings(); const l = document.querySelectorAll('#zl .zn'); l[l.length - 1]?.focus() },
   zdel: b => { S.form.cfg = readSettings(); S.form.cfg.zones.splice(+b.dataset.v, 1); drawSettings() },
