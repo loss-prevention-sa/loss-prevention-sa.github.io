@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '53';
+const APP_V = '54';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -1028,13 +1028,28 @@ async function saveClosing(sh, c) {
   render();
 }
 const INC_CAT = [['obs', 'ملاحظة'], ['task', 'مهمة'], ['maint', 'صيانة / سلامة'], ['lost', 'مفقودات Lost & Found'], ['injury', 'Code Blue 🔵 إصابة / حالة طبية']];
+const INC_IC = { obs: '📝', task: '✅', maint: '🛠️', lost: '🔎', injury: '🩺' };
+const INC_Q = {
+  obs: ['Door left open', 'Light not working', 'Suspicious person', 'Unattended bag', 'Guest complaint', 'Noise complaint'],
+  task: ['Escort', 'Door opening', 'Key handover', 'Delivery check', 'Guest assistance'],
+  maint: ['Water leak', 'Light not working', 'AC not working', 'Broken door lock', 'Wet floor', 'Fire exit blocked'],
+  lost: ['Phone', 'Wallet', 'Keys', 'Sunglasses', 'Bag', 'Watch'],
+  injury: ['Slip and fall', 'Minor cut', 'Feeling unwell', 'Fainted', 'Allergic reaction']
+};
+const INC_LOCS = ['Lobby', 'B Level', 'Gate', 'Loading Area', 'Clubhouse', 'Control Room'];
 function incForm() {
   const sh = myShift(); S.form = { kind: 'inc', cat: 'obs', who: 'guest', own: 'unknown', photos: [], status: 'Open', shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '' };
-  const locs = [...new Set(['Lobby', 'B Level', 'Loading Area', 'Clubhouse', 'Control Room', ...(S.cfg.zones || []).flatMap(z => [z.name, ...(z.points || []).map(p => p.name)])])];
-  openSheet(`${head2('ملاحظة / مشكلة جديدة')}
-  <span class="lbl">النوع</span><div class="chips" id="catChips">${INC_CAT.map(([k, l]) => `<button class="chip ${k === 'obs' ? 'on' : ''}" data-act="fcat" data-v="${k}">${l}</button>`).join('')}</div>
-  <div class="field"><label for="fDesc" id="fDescL">وصف المشكلة</label><textarea id="fDesc"></textarea></div>
-  <div class="choice"><div class="field"><label for="fLoc">الموقع</label><input id="fLoc" list="locs"><datalist id="locs">${locs.map(l => `<option value="${esc(l)}">`).join('')}</datalist></div><div class="field" id="villaBox"><label for="fVilla">رقم الفيلا / الغرفة (اختياري)</label><input id="fVilla" inputmode="numeric"></div></div>
+  const locs = [...new Set([...INC_LOCS, ...(S.cfg.zones || []).flatMap(z => [z.name, ...(z.points || []).map(p => p.name)])])];
+  openSheet(`${head2('ملاحظة جديدة')}
+  <div id="catStep" style="display:flex;flex-direction:column;gap:10px"><span class="lbl">وش تبي تسجل؟</span><div class="cat-grid">${INC_CAT.map(([k, l]) => `<button class="cat-tile${k === 'injury' ? ' blue' : ''}" data-act="fcat" data-v="${k}"><span class="ic">${INC_IC[k]}</span><b>${l}</b></button>`).join('')}</div></div>
+  <div id="formStep" hidden style="display:flex;flex-direction:column;gap:12px">
+  <div class="row"><b id="catName" style="font-size:16px"></b><button class="chip" data-act="fcat-back">تغيير النوع</button></div>
+  <div class="field"><label for="fDesc" id="fDescL">وصف المشكلة</label><textarea id="fDesc" rows="2"></textarea></div>
+  <div class="chips qchips" id="qChips" dir="ltr"></div>
+  <span class="lbl">الموقع</span>
+  <div class="chips" id="locChips" dir="ltr">${INC_LOCS.map(l => `<button class="chip" data-act="floc" data-v="${esc(l)}">${esc(l)}</button>`).join('')}<button class="chip" data-act="floc" data-v="Villa">Villa / Room</button><button class="chip" data-act="floc" data-v="">Other…</button></div>
+  <div class="field" id="locOther" hidden><input id="fLoc" list="locs" placeholder="Location"><datalist id="locs">${locs.map(l => `<option value="${esc(l)}">`).join('')}</datalist></div>
+  <div class="field" id="villaBox" hidden><label for="fVilla">رقم الفيلا / الغرفة</label><input id="fVilla" inputmode="numeric"></div>
   <div id="lostBox" hidden class="card" style="gap:10px"><b>Lost & Found</b>
    <span class="lbl">الغرض يخص</span><div class="chips" id="ownChips"><button class="chip on" data-act="fown" data-v="unknown">غير معروف</button><button class="chip" data-act="fown" data-v="guest">ضيف Guest</button><button class="chip" data-act="fown" data-v="emp">موظف Employee</button></div>
    <div class="field" id="ownNameBox" hidden><label for="oName">اسمه (اختياري)</label><input id="oName"></div>
@@ -1047,17 +1062,29 @@ function incForm() {
    <div class="field"><label for="iSec">الأمن اللي حضروا</label><input id="iSec" placeholder="مثال: Rayan, Kareem"></div>
    <div class="field"><label for="iOth">حضر من الأقسام الثانية</label><input id="iOth" placeholder="مثال: Eng – Ahmed, Veshnu"></div></div>
   <div class="field" id="taskBox" hidden><label for="fTType">نوع المهمة</label><select id="fTType">${(S.cfg.taskTypes || []).map(t => `<option>${esc(t)}</option>`).join('')}</select></div>
+  ${photoField('form', [], 'صورة (اختياري)')}
+  <details id="moreBox" class="more"><summary>تفاصيل إضافية</summary>
   <div class="field" id="deptBox"><label for="fDept">القسم المُبلَّغ</label><select id="fDept">${(S.cfg.depts || []).map(d => `<option>${esc(d)}</option>`).join('')}</select></div>
-  ${photoField('form', [], 'الصور')}
-  <div class="field" id="actBox"><label for="fAct">الإجراءات المتخذة (إجراء بكل سطر)</label><textarea id="fAct"></textarea></div>
-  <span class="mute">المُرسِل: ${esc(S.me)} · ${tm(Date.now())}</span>
-  <button class="btn" data-act="inc-save">إرسال</button>`);
+  <div class="field" id="actBox"><label for="fAct">الإجراءات المتخذة (إجراء بكل سطر)</label><textarea id="fAct" rows="2"></textarea></div></details>
+  <span class="mute" style="font-size:12px">المُرسِل: ${esc(S.me)} · ${tm(Date.now())}</span>
+  <div class="sticky-save"><button class="btn" data-act="inc-save" style="width:100%">إرسال</button></div></div>`);
 }
+function incCat(v) {
+  const f = S.form; f.cat = v; const inj = v === 'injury', tk = v === 'task', lost = v === 'lost';
+  $('#catStep').hidden = true; $('#formStep').hidden = false;
+  $('#catName').textContent = INC_IC[v] + ' ' + (INC_CAT.find(x => x[0] === v) || [, ''])[1];
+  $('#injBox').hidden = !inj; $('#lostBox').hidden = !lost; $('#taskBox').hidden = !tk;
+  $('#actBox').hidden = tk; $('#deptBox').hidden = inj || tk; $('#moreBox').hidden = tk; $('#moreBox').open = inj;
+  $('#fDescL').textContent = tk ? 'وش سويت (اختياري)' : inj ? 'وش صار (وصف الإصابة)' : lost ? 'وش الغرض اللي انلقى' : 'وصف المشكلة';
+  $('#qChips').innerHTML = (INC_Q[v] || []).map(q => `<button class="chip" data-act="fq" data-v="${esc(q)}">${esc(q)}</button>`).join('');
+  $('#fDesc').focus({ preventScroll: true });
+}
+const locV = () => { const v = $('#fLoc').value.trim(); return v === 'Villa' ? '' : v };
 async function saveInc() {
   const f = S.form; const desc = $('#fDesc').value.trim();
-  if (f.cat === 'task') { if (f.uploading) { toast('انتظر رفع الصور'); return } const d = { shiftId: f.shiftId, date: f.date, shiftType: f.type, type: $('#fTType').value, staff: S.me, location: [$('#fLoc').value.trim(), $('#fVilla').value.trim() ? 'Villa/Room ' + $('#fVilla').value.trim() : ''].filter(Boolean).join(' – '), notes: desc, photos: f.photos, startAt: Date.now(), endAt: Date.now(), status: 'Completed' }; closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'تم تسجيل المهمة') } catch (e) { } return }
+  if (f.cat === 'task') { if (f.uploading) { toast('انتظر رفع الصور'); return } const d = { shiftId: f.shiftId, date: f.date, shiftType: f.type, type: $('#fTType').value, staff: S.me, location: [locV(), $('#fVilla').value.trim() ? 'Villa/Room ' + $('#fVilla').value.trim() : ''].filter(Boolean).join(' – '), notes: desc, photos: f.photos, startAt: Date.now(), endAt: Date.now(), status: 'Completed' }; closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'تم تسجيل المهمة') } catch (e) { } return }
   if (!desc) { toast('اكتب وصف المشكلة'); return } if (f.uploading) { toast('انتظر رفع الصور'); return }
-  const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, at: Date.now(), cat: f.cat || 'obs', desc, location: $('#fLoc').value.trim(), villa: $('#fVilla').value.trim(), dept: f.cat === 'injury' ? '' : $('#fDept').value, status: 'Closed', actions: $('#fAct').value.trim(), photos: f.photos, afterPhotos: [] };
+  const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, at: Date.now(), cat: f.cat || 'obs', desc, location: locV(), villa: $('#fVilla').value.trim(), dept: f.cat === 'injury' ? '' : $('#fDept').value, status: 'Closed', actions: $('#fAct').value.trim(), photos: f.photos, afterPhotos: [] };
   if (f.cat === 'lost') d.lost = { own: f.own || 'unknown', name: f.own === 'unknown' ? '' : $('#oName').value.trim(), by: $('#oBy').value.trim(), kept: $('#oKept').value.trim() };
   if (f.cat === 'injury') { const g = f.who !== 'emp'; d.inj = { who: g ? 'guest' : 'emp', name: $('#iName').value.trim(), id: g ? '' : $('#iId').value.trim(), dept: g ? '' : $('#iDept').value.trim(), sec: $('#iSec').value.trim(), oth: $('#iOth').value.trim() }; if (!g && !d.inj.name) { toast('اكتب اسم الموظف المصاب'); return } }
   closeSheet(); try { await W(() => addDoc(collection(db, 'incidents'), d), 'تم الإرسال'); if (d.cat === 'injury') notify('all', 'Code Blue 🔵', (d.location || '') + (d.villa ? ' – ' + d.villa : '') + ' · ' + S.me) } catch (e) { }
@@ -1214,7 +1241,10 @@ const A = {
   'end-shift': () => { const sh = myShift(); if (!sh || !S.isAdmin) return; if (sh.between && !S.isAdmin) { toast('دوام Between ينقفل لحاله'); return } { const e = shiftEnd(sh); if (!S.isAdmin && e && Date.now() < e - EARLY) { toast('ما تقدر تنهي الشفت قبل الساعة ' + tm(e - EARLY)); return } } const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
     confirmSheet('إنهاء الشفت؟', sh.role === 'cr' ? 'غرفة التحكم' : `الجولات المنفذة ${n} من ${sh.roundsRequired}.${curRound(sh) ? ' الجولة الجارية بتنتهي.' : ''}${clLeft ? ' باقي ' + clLeft + ' بند في تشييك الإغلاق ما انشيكت.' : ''}`, 'end-shift-ok', 'إنهاء الشفت', `<div class="field"><label for="esHo">بنود تسليم للشفت الجاي (بند بكل سطر، اختياري)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> سلّمت العهدة كاملة</label>' : ''}`) },
   'end-shift-ok': () => endShift(),
-  'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => { S.form.cat = b.dataset.v; document.querySelectorAll('#catChips .chip').forEach(x => x.classList.toggle('on', x === b)); const inj = b.dataset.v === 'injury'; $('#injBox').hidden = !inj; $('#lostBox').hidden = b.dataset.v !== 'lost'; $('#villaBox').hidden = inj; $('#fLoc').placeholder = inj ? 'وين صارت الإصابة' : ''; const tk = b.dataset.v === 'task'; $('#taskBox').hidden = !tk; $('#actBox').hidden = tk; $('#deptBox').hidden = inj || tk; $('#fDescL').textContent = tk ? 'وش سويت (اختياري)' : inj ? 'وش صار (وصف الإصابة)' : b.dataset.v === 'lost' ? 'وش الغرض اللي انلقى' : 'وصف المشكلة' }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
+  'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => incCat(b.dataset.v), 'fcat-back': () => { $('#catStep').hidden = false; $('#formStep').hidden = true },
+  fq: b => { const t = $('#fDesc'); t.value = t.value.trim() ? t.value.trim().replace(/[.,]$/, '') + ', ' + b.dataset.v : b.dataset.v },
+  floc: b => { const v = b.dataset.v; document.querySelectorAll('#locChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#locOther').hidden = v !== ''; $('#villaBox').hidden = v !== 'Villa'; $('#fLoc').value = v; if (v === '') $('#fLoc').focus(); if (v === 'Villa') $('#fVilla').focus() },
+  'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
   'new-task': () => { if (S.cfg) taskForm() }, 'task-save': () => saveTask(), task: b => taskDetail(b.dataset.v), 'task-upd': () => updTask(), taskf: b => { S.taskF = b.dataset.v; render() },
   'new-ho': () => hoForm(), 'ho-save': () => saveHo(), 'ho-list': () => hoList(),
   'ho-close': b => { const id = b.dataset.v; W(() => updateDoc(doc(db, 'handovers', id), { status: 'closed', closedBy: S.me, closedAt: Date.now() }), 'تم').then(() => { if (S.sheetOpen) hoList(); else render() }).catch(() => { }) },

@@ -180,12 +180,23 @@ body.printing>*:not(#printArea){display:none!important}
 .fit .item{padding:8px 12px;min-height:0}.fit .item .mute{display:none}
 .brand b,.who,.top .btn2,.top button{white-space:nowrap}
 @media(max-width:480px){.brand{gap:7px}.brand b{font-size:17px}.who>span:first-child{display:none}.top{padding-left:12px;padding-right:12px}.top-in{gap:8px}}
+
+.cat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.cat-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:92px;padding:12px;border:1.5px solid var(--line);border-radius:8px;background:var(--card);text-align:center}
+.cat-tile .ic{font-size:26px;line-height:1}.cat-tile b{font-size:15px}
+.cat-tile.blue{grid-column:1/-1;background:#E6F0FA;border-color:#9DBFE3;color:#0C447C;min-height:72px}
+.cat-tile:active{transform:scale(.98)}
+.qchips .chip{font-size:13px;padding:6px 12px;min-height:34px}
+details.more{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--card)}
+details.more summary{font-weight:600;cursor:pointer;color:var(--mute)}
+details.more[open]{display:flex;flex-direction:column;gap:12px}
+.sticky-save{position:sticky;bottom:0;z-index:2;background:var(--bg);padding:10px 0 calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 </style>
 </head>
 <body>
 <div id="root"><div class="login"><div class="frame"><div class="mark"><span class="wordmark serif">LOSS PREVENTION</span><span class="mute">Loading…</span></div></div></div></div>
 <div class="sheet" id="sheet" hidden><button class="sheet-bg" data-act="close" aria-label="Close"></button><div class="sheet-card" role="dialog" aria-modal="true" id="sheetBody"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script>(function(){var L="en";try{L=localStorage.getItem("lp_lang")||"en"}catch(e){}var d=document.documentElement;d.lang=L;d.dir=L==="ar"?"rtl":"ltr";var s=document.createElement("script");s.type="module";s.src=(L==="ar"?"app-ar.js":"app.js")+"?v=53";document.body.appendChild(s)})();</script>
+<script>(function(){var L="en";try{L=localStorage.getItem("lp_lang")||"en"}catch(e){}var d=document.documentElement;d.lang=L;d.dir=L==="ar"?"rtl":"ltr";var s=document.createElement("script");s.type="module";s.src=(L==="ar"?"app-ar.js":"app.js")+"?v=54";document.body.appendChild(s)})();</script>
 </body>
 </html>
