@@ -206,7 +206,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '64';
+const APP_V = '65';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -257,7 +257,7 @@ function startData() {
   const sub = (q, fn) => dataSubs.push(onSnapshot(q, fn, e => console.warn(e)));
   sub(doc(db, 'config', 'main'), s => { S.cfg = s.exists() ? s.data() : null; S.cfgReady = true; rer() });
   sub(query(collection(db, 'shifts'), orderBy('startAt', 'desc'), limit(800)), s => { S.shifts = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
-  sub(query(collection(db, 'incidents'), orderBy('at', 'desc'), limit(600)), s => { S.incidents = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
+  sub(query(collection(db, 'incidents'), orderBy('at', 'desc'), limit(600)), s => { const A = s.docs.map(d => ({ ...d.data(), id: d.id })); S.risks = A.filter(i => i.cat === 'risk'); S.incidents = A.filter(i => i.cat !== 'risk'); rer() });
   sub(query(collection(db, 'tasks'), orderBy('startAt', 'desc'), limit(300)), s => { S.tasks = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
   sub(query(collection(db, 'handovers'), orderBy('at', 'desc'), limit(300)), s => { S.handovers = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
   sub(query(collection(db, 'chat'), orderBy('at', 'desc'), limit(400)), s => { S.chat = s.docs.map(d => ({ ...d.data(), id: d.id })).reverse(); chatUpdate() });
@@ -295,6 +295,7 @@ function _render() {
   else if (S.view === 'inc') body = vInc();
   else if (S.view === 'arch2') body = vArch2();
   else if (S.view === 'dispatch') body = vDispatch();
+  else if (S.view === 'risk') body = vRisk();
   else if (S.view === 'ho') { S.view = 'inc'; S.incF = 'ho'; body = vInc() }
   else if (S.view === 'task') body = vTask();
   else if (S.view === 'sup' && S.isAdmin) body = vSup();
@@ -449,7 +450,7 @@ async function autoEnd() {
   }
 }
 function shiftEnd(sh) {
-  const p = String(sh.hours || '').split(/[–-]/).pop().trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i); if (!p) return null;
+  const p = String((!sh.between && S.cfg?.shiftTypes?.[sh.type]?.hours) || sh.hours || '').split(/[–-]/).pop().trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i); if (!p) return null;
   let h = +p[1] % 12; if ((p[3] || '').toUpperCase() === 'PM') h += 12;
   const d = new Date(sh.startAt); d.setHours(h, +p[2], 0, 0); if (d.getTime() <= sh.startAt) d.setDate(d.getDate() + 1);
   return d.getTime();
@@ -599,10 +600,72 @@ const chatUnread = c => (S.chat || []).filter(m => m.ch === c && m.at > chatSeen
 const chatCur = () => { const t = S.chatCh || myShift()?.type || guessType(); return t === 'between' ? 'am' : t };
 const VT = { mobility: ['🛵', 'Mobility'], van: ['🚐', 'Van'] };
 function vehCard(m, me) { const v = VT[m.vtype] || ['🚗', m.vtype]; return `<div class="msg posts veh"><b>${v[0]} Vehicle assigned · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b><div class="prow"><span>Type</span><span class="pill">${esc(v[1])}</span></div><div class="prow"><span>Plate</span><b dir="ltr">${esc(m.plate)}</b></div><div class="prow"><span>Guest</span><b>${esc(m.guest)}</b></div></div>` }
+const RLV = ['Low', 'Medium', 'High', 'Critical'], RLK = ['Low', 'Medium', 'High'], RST = ['Open', 'In Progress', 'Resolved'];
+const rlvCls = l => ({ Low: 'ok', Medium: 'warn', High: 'hi', Critical: 'bad' }[l] || '');
+function riskCard(m, me) { return `<div class="msg posts risk ${rlvCls(m.level)}"><b>⚠️ New risk · ${esc(m.level)} · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b><span style="font-weight:700">${esc(m.title)}</span>${m.desc ? `<span>${esc(m.desc)}</span>` : ''}<span>Location: ${esc(m.location || '-')} · Likelihood: ${esc(m.likely)}</span>${m.action ? `<span>Action: ${esc(m.action)}</span>` : ''}${m.photo ? imgTag(m.photo, 'cimg') : ''}<span class="mute" style="font-size:12px">${esc(fDayE(dayStr(new Date(m.at))))} · ${tm(m.at)}</span></div>` }
+function vRisk() {
+  const f = RST.includes(S.riskF) ? S.riskF : 'open'; const all = S.risks || [];
+  const L = all.filter(r => f === 'open' ? (r.status || 'Open') !== 'Resolved' : (r.status || 'Open') === f).sort((a, b) => RLV.indexOf(b.level) - RLV.indexOf(a.level) || b.at - a.at);
+  const cnt = k => all.filter(r => k === 'open' ? (r.status || 'Open') !== 'Resolved' : (r.status || 'Open') === k).length;
+  return `<div class="wrap"><div class="row"><h1 style="font-size:20px;margin:0">Risk Management</h1><button class="btn" data-act="risk-new" style="min-height:44px">+ New risk</button></div>
+  <div class="subtabs">${[['open', 'Not resolved'], ['Open', 'Open'], ['In Progress', 'In progress'], ['Resolved', 'Resolved']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-act="risk-f" data-v="${k}">${l} <b class="mute">${cnt(k)}</b></button>`).join('')}</div>
+  ${L.length ? L.map(riskItem).join('') : '<div class="empty">No risks here</div>'}</div>`;
+}
+function riskItem(r) {
+  const st = r.status || 'Open';
+  return `<div class="card risk-item" style="gap:6px"><div class="row" style="align-items:flex-start"><b style="font-size:15px">${esc(r.title)}</b><span class="pill rl ${rlvCls(r.level)}">${esc(r.level)}</span></div>
+  ${r.desc ? `<span style="font-size:14px">${esc(r.desc)}</span>` : ''}
+  <span class="mute" style="font-size:12px">${esc(r.location || '-')} · Likelihood ${esc(r.likely)} · ${esc(r.staff)} · ${esc(fDayE(dayStr(new Date(r.at))))} ${tm(r.at)}</span>
+  ${r.action ? `<span style="font-size:13px">Action: ${esc(r.action)}</span>` : ''}
+  ${(r.photos || []).length ? `<div class="photos">${r.photos.map(ph => imgTag(ph)).join('')}</div>` : ''}
+  ${S.isAdmin ? `<div class="chips">${RST.map(x => `<button class="chip ${st === x ? 'on' : ''}" data-act="risk-st" data-id="${esc(r.id)}" data-v="${x}">${x}</button>`).join('')}</div>` : `<span class="pill ${st === 'Resolved' ? 'ok' : st === 'In Progress' ? 'warn' : 'bad'}" style="align-self:flex-start">${st}</span>`}</div>`;
+}
+function riskForm() {
+  const sh = myShift(); S.form = { kind: 'risk', level: '', likely: '', photos: [], loc: '' };
+  const locs = [...new Set([...INC_LOCS, ...(S.cfg.zones || []).map(z => z.name)])];
+  const seg = (k, arr) => `<div class="cat-grid">${arr.map(v => `<button class="chip seg ${k === 'level' ? rlvCls(v) : ''}" data-act="risk-pick" data-k="${k}" data-v="${v}">${v}</button>`).join('')}</div>`;
+  openSheet(`${head2('New risk')}
+  <div class="field"><label for="rTitle">Risk title</label><input id="rTitle" maxlength="120"></div>
+  <div class="field"><label for="rDesc">Risk description</label><textarea id="rDesc" rows="2"></textarea></div>
+  <span class="lbl">Location</span><div class="chips" id="rLocChips" dir="ltr">${INC_LOCS.map(l => `<button class="chip" data-act="risk-loc" data-v="${esc(l)}">${esc(l)}</button>`).join('')}<button class="chip" data-act="risk-loc" data-v="">Other…</button></div>
+  <div class="field" id="rLocOther" hidden><input id="rLoc" list="rlocs" placeholder="Location"><datalist id="rlocs">${locs.map(l => `<option value="${esc(l)}">`).join('')}</datalist></div>
+  <span class="lbl">Risk level</span><div id="rLevel">${seg('level', RLV)}</div>
+  <span class="lbl">Likelihood</span><div id="rLikely">${seg('likely', RLK)}</div>
+  <div class="field"><label for="rAct">Action taken</label><textarea id="rAct" rows="2"></textarea></div>
+  ${photoField('form', [], 'Photo (optional)')}
+  <span class="mute" style="font-size:12px">Reported by: ${esc(S.me)} · ${esc(fDayE(dayStr(new Date())))} ${tm(Date.now())}${sh ? '' : ' · start your shift so it goes to your shift chat'}</span>
+  <div class="sticky-save"><button class="btn" data-act="risk-save" style="width:100%">Submit</button></div>`);
+}
+async function riskSave() {
+  const f = S.form; if (!f || f.kind !== 'risk') return;
+  const title = $('#rTitle').value.trim(), desc = $('#rDesc').value.trim(), action = $('#rAct').value.trim(), location = $('#rLoc').value.trim();
+  if (!title) { toast('Enter the risk title'); $('#rTitle').focus(); return }
+  if (!location) { toast('Choose the location'); return }
+  if (!f.level) { toast('Choose the risk level'); return } if (!f.likely) { toast('Choose the likelihood'); return }
+  if (f.uploading) { toast('Wait for the photo to upload'); return }
+  const sh = myShift(); const ch = sh ? (sh.between ? 'am' : sh.type) : chatCur(); const at = Date.now();
+  const d = { cat: 'risk', title: title.slice(0, 120), desc: desc.slice(0, 600), location, level: f.level, likely: f.likely, action: action.slice(0, 400), photos: f.photos || [], staff: S.me, uid: S.user.uid, at, status: 'Open', shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || ch, ch, test: !!(sh?.test) };
+  closeSheet();
+  try {
+    const ref = doc(collection(db, 'incidents')); await W(() => setDoc(ref, d), 'Risk reported and sent to chat');
+    await W(() => addDoc(collection(db, 'chat'), { ch, kind: 'risk', riskId: ref.id, title: d.title, desc: d.desc, location, level: d.level, likely: d.likely, action: d.action, photo: d.photos[0] || null, text: ('Risk: ' + d.title).slice(0, 1000), by: S.me, uid: S.user.uid, role: '', at }));
+    notify('ch:' + ch, '⚠️ Risk · ' + d.level, d.title + ' – ' + location + ' (' + S.me + ')');
+    if (d.level === 'High' || d.level === 'Critical') notify('admins', '⚠️ ' + d.level + ' risk', d.title + ' – ' + location);
+  } catch (e) { }
+}
+async function riskStatus(id, st) {
+  const r = (S.risks || []).find(x => x.id === id); if (!r || !S.isAdmin || (r.status || 'Open') === st) return;
+  try {
+    await W(() => updateDoc(doc(db, 'incidents', id), { status: st, statusBy: S.me, statusAt: Date.now() }), 'Status updated');
+    if (st !== 'Open') await W(() => addDoc(collection(db, 'chat'), { ch: r.ch || r.type || 'all', kind: 'risk-up', riskId: id, title: r.title, status: st, text: ('Risk ' + st + ': ' + r.title).slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() }));
+    if (st === 'Resolved') notify('ch:' + (r.ch || r.type), '✓ Risk resolved', r.title);
+  } catch (e) { }
+}
 function menuOpen() {
   const it = (act, ic, l, v = '') => `<button class="mitem" data-act="${act}"${v ? ` data-v="${v}"` : ''}><span class="mic">${ic}</span><b>${l}</b></button>`;
   openSheet(`${head2('Menu')}<span class="mute">${esc(S.me)}</span><div class="mlist">
   ${it('go', '🚐', 'Dispatcher · Vehicle assignment', 'dispatch')}
+  ${it('go', '⚠️', 'Risk Management', 'risk')}
   ${it('go', '🗂️', 'Archive', 'arch2')}
   ${it('push-on', '🔔', pushOn() ? 'Notifications on ✓' : 'Enable notifications')}
   ${isStandalone() ? '' : it('install', '📲', 'Install the app')}
@@ -637,6 +700,8 @@ function chatMsgs(c) {
     const me = m.uid === S.user?.uid;
     if (m.kind === 'report') { const T = S.cfg.shiftTypes?.[m.type] || {}; return sep + `<div class="msg posts"><b>Shift report ready · ${tm(m.at)}</b><span>${esc(T.name || m.type)} · ${esc(fDayE(m.date))}</span><button class="btn" style="min-height:44px" data-act="rep-open" data-d="${esc(m.date)}" data-t="${esc(m.type)}">View & send report</button></div>` }
     if (m.kind === 'vehicle') return sep + vehCard(m, me);
+    if (m.kind === 'risk') return sep + riskCard(m, me);
+    if (m.kind === 'risk-up') return sep + `<div class="msg posts rku ${m.status === 'Resolved' ? 'ok' : ''}"><b>${m.status === 'Resolved' ? '✓ Risk resolved' : '⏳ Risk in progress'} · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b><span>${esc(m.title)}</span></div>`;
     if (m.kind === 'posts') return sep + `<div class="msg posts"><b>Post rotation · ${tm(m.at)} · by ${me ? 'You' : esc(m.by)}</b>${(m.posts || []).map(p => `<div class="prow"><span>${esc(p.name)}</span><span class="pill">${esc(p.post)}</span></div>`).join('')}</div>`;
     return sep + `<div class="msg${me ? ' me' : ''}"><b>${me ? 'You' : esc(m.by)}${m.role ? ' · ' + esc(m.role) : ''} · ${tm(m.at)}</b>${m.text ? `<span>${esc(m.text)}</span>` : ''}${m.photo ? imgTag(m.photo, 'cimg') : ''}</div>`;
   }).join('');
@@ -759,7 +824,8 @@ function group(date = S.supDate, type = S.supType) {
   const inc = S.incidents.filter(i => ids.has(i.shiftId));
   const tsk = S.tasks.filter(t => ids.has(t.shiftId));
   const hov = S.handovers.filter(h => ids.has(h.shiftId));
-  return { G, inc, tsk, hov, ids };
+  const risk = (S.risks || []).filter(r => ids.has(r.shiftId));
+  return { G, inc, tsk, hov, ids, risk };
 }
 const staffStatus = s => s.endAt ? 'ended' : s.role === 'cr' ? 'cr' : (curRound(s) ? rStat(s, curRound(s)) : 'between');
 function missed(G) { const out = []; for (const s of G) for (const r of s.rounds || []) { const st = rStat(s, r); if (st !== 'incomplete' && st !== 'overdue') continue; for (const p of pts(s)) if (!s.checks?.[key(r.n, p.id)]) out.push({ s: s.staff, n: r.n, p }) } return out }
@@ -890,7 +956,7 @@ function vBoard() {
 /* ---------- report ---------- */
 const SLE = { completed: 'completed', late: 'completed late', incomplete: 'incomplete', active: 'in progress', overdue: 'overdue' };
 function buildReport(date = S.supDate, type = S.supType) {
-  const { G, inc, tsk, hov } = group(date, type); const T = S.cfg.shiftTypes[type] || {};
+  const { G, inc, tsk, hov, risk } = group(date, type); const T = S.cfg.shiftTypes[type] || {};
   const out = []; const L = (t, o = {}) => out.push({ t, ...o });
   const patrol = G.filter(s => s.role !== 'cr');
   const area = t => { t = String(t || '').toLowerCase(); return /lobby|لوبي/.test(t) ? 'lobby' : /b[\s-]?level|بي ليفل/.test(t) ? 'blevel' : /load|لودينق|لودنق/.test(t) ? 'loading' : /club\s?house|كلوب/.test(t) ? 'club' : /control room|\bcr\b|كنترول/.test(t) ? 'cr' : '' };
@@ -948,6 +1014,7 @@ function buildReport(date = S.supDate, type = S.supType) {
     if (i.actions) { L('Action taken:'); i.actions.split(/\n+/).filter(Boolean).forEach((a3, k) => L(k + 1 + '- ' + a3)) }
     if (j.sec) L('Security who attended: ' + j.sec); if (j.oth) L('Others who attended: ' + j.oth);
   }
+  if (risk.length) { H('Risk Management ⚠️'); for (const r of risk) { L('• ' + r.title + ' – ' + (r.location || '') + ' | Level: ' + r.level + ' | Likelihood: ' + r.likely + ' | Status: ' + (r.status || 'Open'), { photos: r.photos || [] }); if (r.desc) L('  ' + r.desc); if (r.action) L('  Action taken: ' + r.action); L('  Reported by ' + r.staff + ' at ' + tme(r.at)) } }
   if (tsk.length) { H('Tasks'); for (const t of tsk) L('• ' + t.type + (t.location ? ' – ' + t.location : '') + (t.status === 'Completed' ? '' : ' (' + t.status + ')') + (t.notes ? '. ' + t.notes : ''), { photos: t.photos || [] }) }
   if (B.notes.length) { H('Notes'); for (const x of B.notes) L(x.t, x.o) }
   const stillOpen = openHandovers().filter(h => !hov.includes(h));
@@ -1329,6 +1396,12 @@ const A = {
   'push-on': () => { closeSheet(); pushEnable() },
   'dv-type': b => { S.dv = { ...(S.dv || {}), type: b.dataset.v, plate: $('#dvPlate')?.value || '', guest: $('#dvGuest')?.value || '' }; render() },
   'dv-send': () => dvSend(),
+  'risk-new': () => riskForm(),
+  'risk-save': () => riskSave(),
+  'risk-f': b => { S.riskF = b.dataset.v; render() },
+  'risk-st': b => riskStatus(b.dataset.id, b.dataset.v),
+  'risk-pick': b => { S.form[b.dataset.k] = b.dataset.v; b.parentElement.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b)) },
+  'risk-loc': b => { const v = b.dataset.v; document.querySelectorAll('#rLocChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#rLocOther').hidden = v !== ''; $('#rLoc').value = v; if (v === '') $('#rLoc').focus() },
   'test-tg': () => { LS.set('lp_test', testOn() ? '0' : '1'); render() },
   'wipe-go': () => wipeTest(),
   'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => incCat(b.dataset.v), 'fcat-back': () => { $('#catStep').hidden = false; $('#formStep').hidden = true },
