@@ -206,7 +206,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '65';
+const APP_V = '66';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -296,6 +296,7 @@ function _render() {
   else if (S.view === 'arch2') body = vArch2();
   else if (S.view === 'dispatch') body = vDispatch();
   else if (S.view === 'risk') body = vRisk();
+  else if (S.view === 'safe' || S.view === 'door') body = vLog(S.view);
   else if (S.view === 'ho') { S.view = 'inc'; S.incF = 'ho'; body = vInc() }
   else if (S.view === 'task') body = vTask();
   else if (S.view === 'sup' && S.isAdmin) body = vSup();
@@ -661,11 +662,32 @@ async function riskStatus(id, st) {
     if (st === 'Resolved') notify('ch:' + (r.ch || r.type), '✓ Risk resolved', r.title);
   } catch (e) { }
 }
+const LOGK = { safe: { ic: '🔐', name: 'Safety Box', ar: 'صندوق الأمانات' }, door: { ic: '🚪', name: 'Door Programming', ar: 'برمجة الأبواب' } };
+function vLog(k) {
+  const K = LOGK[k]; const today = dayStr(new Date()); const f = (S.lg && S.lg.k === k) ? S.lg : (S.lg = { k });
+  const L = (S.chat || []).filter(m => m.kind === 'log' && m.lk === k && dayStr(new Date(m.at)) === today).sort((a, b) => b.at - a.at);
+  return `<div class="wrap"><div class="row"><h1 style="font-size:20px;margin:0">${K.ic} ${K.name}</h1><span class="mute">${K.ar}</span></div>
+  <div class="field"><label for="lgVilla">Villa number</label><input id="lgVilla" dir="ltr" inputmode="numeric" placeholder="112" value="${esc(f.villa || '')}"></div>
+  <div class="field"><label for="lgNotes">Notes</label><textarea id="lgNotes" rows="3">${esc(f.notes || '')}</textarea></div>
+  <button class="btn" data-act="lg-send" data-v="${k}">Submit</button>
+  <span class="lbl" style="margin-top:6px">اليوم (${L.length})</span>
+  ${L.length ? L.map(m => `<div class="item" style="cursor:default"><span class="tx"><b>Villa <span dir="ltr">${esc(m.villa)}</span></b><span class="mute">${m.notes ? esc(m.notes) + ' · ' : ''}${tm(m.at)} · ${esc(m.by)}</span></span></div>`).join('') : '<div class="empty">ما فيه شي مسجل اليوم</div>'}</div>`;
+}
+async function lgSend(k) {
+  const K = LOGK[k]; const villa = ($('#lgVilla')?.value || '').trim(), notes = ($('#lgNotes')?.value || '').trim();
+  S.lg = { k, villa, notes };
+  if (!villa) { toast('اكتب رقم الفيلا'); $('#lgVilla')?.focus(); return }
+  const sh = myShift(); const ch = sh ? (sh.between ? 'am' : sh.type) : chatCur();
+  const m = { ch, kind: 'log', lk: k, villa: villa.slice(0, 20), notes: notes.slice(0, 500), text: `${K.name} – Villa ${villa}${notes ? ' – ' + notes : ''}`.slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() };
+  try { await W(() => addDoc(collection(db, 'chat'), m), 'تم الحفظ وإرساله لشات الشفت'); notify('ch:' + ch, K.ic + ' ' + K.name, 'Villa ' + villa + (notes ? ' – ' + notes : '') + ' (' + S.me + ')'); S.lg = { k }; render() } catch (e) { }
+}
 function menuOpen() {
   const it = (act, ic, l, v = '') => `<button class="mitem" data-act="${act}"${v ? ` data-v="${v}"` : ''}><span class="mic">${ic}</span><b>${l}</b></button>`;
   openSheet(`${head2('القائمة')}<span class="mute">${esc(S.me)}</span><div class="mlist">
   ${it('go', '🚐', 'Dispatcher · تسليم المركبات', 'dispatch')}
   ${it('go', '⚠️', 'Risk Management · المخاطر', 'risk')}
+  ${it('go', '🔐', 'Safety Box · صندوق الأمانات', 'safe')}
+  ${it('go', '🚪', 'Door Programming · برمجة الأبواب', 'door')}
   ${it('go', '🗂️', 'الأرشيف', 'arch2')}
   ${it('push-on', '🔔', pushOn() ? 'الإشعارات مفعّلة ✓' : 'تفعيل الإشعارات')}
   ${isStandalone() ? '' : it('install', '📲', 'ثبّت التطبيق')}
@@ -700,6 +722,7 @@ function chatMsgs(c) {
     const me = m.uid === S.user?.uid;
     if (m.kind === 'report') { const T = S.cfg.shiftTypes?.[m.type] || {}; return sep + `<div class="msg posts"><b>تقرير الشفت جاهز · ${tm(m.at)}</b><span>${esc(T.name || m.type)} · ${esc(fDayE(m.date))}</span><button class="btn" style="min-height:44px" data-act="rep-open" data-d="${esc(m.date)}" data-t="${esc(m.type)}">عرض التقرير وإرساله</button></div>` }
     if (m.kind === 'vehicle') return sep + vehCard(m, me);
+    if (m.kind === 'log') { const k = LOGK[m.lk] || LOGK.safe; return sep + `<div class="msg posts veh"><b>${k.ic} ${k.name} · ${tm(m.at)} · ${me ? 'أنت' : esc(m.by)}</b><div class="prow"><span>Villa</span><b dir="ltr">${esc(m.villa)}</b></div>${m.notes ? `<span>${esc(m.notes)}</span>` : ''}</div>` }
     if (m.kind === 'risk') return sep + riskCard(m, me);
     if (m.kind === 'risk-up') return sep + `<div class="msg posts rku ${m.status === 'Resolved' ? 'ok' : ''}"><b>${m.status === 'Resolved' ? '✓ Risk resolved' : '⏳ Risk in progress'} · ${tm(m.at)} · ${me ? 'أنت' : esc(m.by)}</b><span>${esc(m.title)}</span></div>`;
     if (m.kind === 'posts') return sep + `<div class="msg posts"><b>التقسيمة · ${tm(m.at)} · من ${me ? 'أنت' : esc(m.by)}</b>${(m.posts || []).map(p => `<div class="prow"><span>${esc(p.name)}</span><span class="pill">${esc(p.post)}</span></div>`).join('')}</div>`;
@@ -1396,6 +1419,7 @@ const A = {
   'push-on': () => { closeSheet(); pushEnable() },
   'dv-type': b => { S.dv = { ...(S.dv || {}), type: b.dataset.v, plate: $('#dvPlate')?.value || '', guest: $('#dvGuest')?.value || '' }; render() },
   'dv-send': () => dvSend(),
+  'lg-send': b => lgSend(b.dataset.v),
   'risk-new': () => riskForm(),
   'risk-save': () => riskSave(),
   'risk-f': b => { S.riskF = b.dataset.v; render() },
