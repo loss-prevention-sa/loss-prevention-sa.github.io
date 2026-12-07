@@ -22,7 +22,16 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const dur = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? m + ' د' : Math.floor(m / 60) + ' س ' + (m % 60) + ' د' };
 const mmss = ms => { const neg = ms < 0; ms = Math.abs(ms); const s = Math.floor(ms / 1000); return (neg ? '+' : '') + String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0') };
 const shiftDate = (type, now) => { const d = new Date(now); if (type === 'night' && d.getHours() < 12) d.setDate(d.getDate() - 1); return dayStr(d) };
-const guessType = () => { const h = new Date().getHours(); return h >= 8 && h < 14 ? 'am' : h >= 14 && h < 23 ? 'pm' : 'night' };
+const EARLY_START = 60 * 60000;
+const hmin = str => { const p = String(str || '').trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i); if (!p) return null; let h = +p[1] % 12; if ((p[3] || '').toUpperCase() === 'PM') h += 12; return h * 60 + +p[2] };
+function shiftWin(type, now = Date.now()) {
+  const hrs = String(S.cfg?.shiftTypes?.[type]?.hours || '').split(/[–-]/); const a = hmin(hrs[0]), b = hmin(hrs[hrs.length - 1]); if (a == null || b == null) return null;
+  const dur = ((b - a + 1440) % 1440 || 1440) * 60000;
+  for (const off of [-1, 0, 1]) { const d = new Date(now); d.setHours(0, a, 0, 0); d.setDate(d.getDate() + off); const st = d.getTime(); if (now >= st - EARLY_START && now < st + dur) return { st, en: st + dur } }
+  return null;
+}
+const canStart = type => S.isAdmin || !!shiftWin(type) || !S.cfg?.shiftTypes?.[type]?.hours;
+const guessType = () => { try { if (S.cfg) { const ok = TYPES.filter(k => shiftWin(k)); if (ok.length) return ok.sort((x, y) => shiftWin(y).st - shiftWin(x).st)[0] } } catch (e) { } const h = new Date().getHours(); return h >= 8 && h < 16 ? 'am' : h >= 16 ? 'pm' : 'night' };
 const norm = s => String(s || '').trim().toLowerCase();
 const lines = v => v.split('\n').map(x => x.trim()).filter(Boolean);
 const TYPES = ['am', 'pm', 'night'];
@@ -197,7 +206,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '63';
+const APP_V = '64';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -383,13 +392,14 @@ function vShift() {
 }
 function vStart() {
   const T = S.cfg.shiftTypes || {};
+  if (!S.isAdmin && !canStart(S.pickType)) S.pickType = guessType();
   const t = T[S.pickType] || {};
   const np = zonesFor(S.pickType).reduce((a, z) => a + (z.points || []).length, 0);
   const night = zonesFor('night').filter(z => z.kind === 'night').map(z => z.name);
   return `<div class="wrap fit">${isStandalone() ? pushCard() : installCard()}
   <div class="hero"><span class="sub">${new Date().getHours() < 12 ? 'صباح الخير' : 'مساء الخير'}</span><b style="font-size:24px">${esc(S.me)}</b><span class="sub">${esc(fD.format(new Date()))}</span></div>
   <h1 style="font-size:18px">اختر الشفت</h1>
-  ${TYPES.map(k => `<button class="opt ${S.pickType === k ? 'on' : ''}" data-act="ptype" data-v="${k}" aria-pressed="${S.pickType === k}"><span style="display:flex;flex-direction:column"><b>${esc(T[k]?.name || k)}</b><span class="mute" dir="ltr" style="text-align:start">${esc(T[k]?.hours || '')}</span></span><span class="dot"></span></button>`).join('')}
+  ${TYPES.map(k => { const ok = canStart(k); return `<button class="opt ${S.pickType === k ? 'on' : ''}${ok ? '' : ' off'}" data-act="ptype" data-v="${k}" aria-pressed="${S.pickType === k}"><span style="display:flex;flex-direction:column"><b>${esc(T[k]?.name || k)}</b><span class="mute" dir="ltr" style="text-align:start">${esc(T[k]?.hours || '')}</span>${ok ? '' : '<span class="mute" style="font-size:12px">تقدر تبدأه قبل وقته بساعة</span>'}</span><span class="dot"></span></button>` }).join('')}
   ${S.pickType !== 'night' ? `<label class="check"><input type="checkbox" id="pBetween" ${S.pickBetween ? 'checked' : ''}> دوامي Between (من 12 الظهر إلى 8 المساء)</label>` : ''}
   ${S.pickType === 'night' && night.length && S.pickRole === 'patrol' ? `<div class="note">شفت النايت يضيف نقاط إضافية: ${esc(night.join('، '))}</div>` : ''}
   ${S.pickRole === 'patrol' ? `<div class="grid3"><div class="stat"><b>${t.rounds || 0}</b><span>جولات</span></div><div class="stat"><b>${np}</b><span>نقطة بالجولة</span></div><div class="stat"><b>${t.minutes || 0}</b><span>دقيقة للجولة</span></div></div>` : ''}
@@ -1226,7 +1236,7 @@ function wipeSheet() { if (S.user?.uid !== OWNER_UID) return; openSheet(`${head2
 async function startShift() {
   if (myShift()) return;
   try { unlockAudio(); if (window.Notification && Notification.permission === 'default') Notification.requestPermission() } catch (e) { }
-  const type = S.pickType; const t = S.cfg.shiftTypes[type]; const now = Date.now();
+  const type = S.pickType; if (!canStart(type)) { toast('مو وقت هالشفت'); return } const t = S.cfg.shiftTypes[type]; const now = Date.now();
   if (!eqTaker(type, shiftDate(type, now)) && (S.cfg.equipment || []).some((e, i) => !S.equip[i])) { toast('أكّد استلام كل بنود العهدة'); return }
   const eq = (S.cfg.equipment || []).filter((e, i) => S.equip[i]);
   const tk0 = eqTaker(type, shiftDate(type, now));
@@ -1278,10 +1288,10 @@ const A = {
   'logout-ask': () => confirmSheet('تسجيل خروج؟', S.isAdmin ? 'تحتاج رقمك الوظيفي والرقم السري عشان ترجع تدخل.' : 'بعد الخروج تحتاج رمز جديد من المسؤول عشان ترجع تدخل.', 'logout', 'خروج'),
   logout: async () => { if (S.sheetOpen) { $('#sheet').hidden = true; S.sheetOpen = false } clearData(); S.adminForm = false; await signOut(auth); S.view = 'shift' },
   seed: () => W(() => setDoc(doc(db, 'config', 'main'), { ...DEFAULT_CFG, updatedAt: Date.now() }), 'تم تجهيز الإعدادات'),
-  ptype: b => { S.pickType = b.dataset.v; render() },
+  ptype: b => { if (!canStart(b.dataset.v)) { toast('مو وقت هالشفت · تقدر تبدأه قبل وقته بساعة'); return } S.pickType = b.dataset.v; render() },
   prole: b => { S.pickRole = b.dataset.v; render() },
   shtab: b => { S.shTab = b.dataset.v; render() },
-  'next-start': () => { S.startStep = 'handover'; render(); ($('#root')||{}).scrollTop = 0 },
+  'next-start': () => { if (!canStart(S.pickType)) { toast('مو وقت هالشفت · اختر الشفت الصح'); return } S.startStep = 'handover'; render(); ($('#root')||{}).scrollTop = 0 },
   'back-start': () => { S.startStep = 'type'; render() },
   start: () => startShift(),
   'start-round': () => startRound(),
