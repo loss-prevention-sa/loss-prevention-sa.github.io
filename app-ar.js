@@ -111,7 +111,7 @@ const key = (n, id) => 'r' + n + '_' + id;
 const doneIn = (sh, n, checks) => pts(sh).filter(p => (checks || sh.checks || {})[key(n, p.id)]).length;
 const curRound = sh => { const r = (sh.rounds || []).at(-1); return r && r.status === 'active' ? r : null };
 const rStat = (sh, r) => r.status === 'active' ? (Date.now() > r.startAt + sh.minutes * 60000 ? 'overdue' : 'active') : r.status;
-const isStale = s => { const e = shiftEnd(s); return !s.endAt && e && Date.now() > e + (s.between ? 0 : 3 * 3600000) };
+const isStale = s => { const e = shiftEnd(s); return !s.endAt && e && Date.now() > e };
 const myShift = () => S.shifts.find(s => s.staffUid === S.user?.uid && !s.endAt && !isStale(s));
 const OLD_NIGHT = ['rest', 'spa', 'loading'];
 const zonesFor = type => (S.cfg?.zones || []).filter(z => !OLD_NIGHT.includes(z.id) && (z.kind !== 'night' || type === 'night'));
@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '52';
+const APP_V = '53';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -402,9 +402,32 @@ const hoCard = h => `<div class="card" style="gap:8px"><b style="font-size:15px"
 
 const EARLY = 15 * 60000;
 function endBtn(sh) {
-  if (sh.between && !S.isAdmin) return `<div class="note" style="margin:0">دوام Between ينقفل لحاله الساعة 8 المساء</div>`;
-  const e = shiftEnd(sh); const ok = S.isAdmin || !e || Date.now() >= e - EARLY;
-  return `<button class="btn2" data-act="end-shift"${ok ? '' : ' style="opacity:.55"'}>إنهاء الشفت${ok ? '' : ' · ' + tm(e - EARLY)}</button>`;
+  const e = shiftEnd(sh);
+  const n = `<div class="note" style="margin:0">الشفت ينتهي لحاله${e ? ' الساعة ' + tm(e) : ''}</div>`;
+  return S.isAdmin ? `<div class="grid2" style="grid-column:1/-1">${n}<button class="btn2" data-act="end-shift">إنهاء الشفت (أدمن)</button></div>` : n;
+}
+async function postReport(type, date) {
+  try {
+    await setDoc(doc(db, 'chat', 'rep_' + date + '_' + type), { ch: type, kind: 'report', date, type, text: 'Shift report', photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() });
+    notify('admins', 'تقرير الشفت جاهز', (S.cfg.shiftTypes?.[type]?.name || type) + ' · ' + date);
+  } catch (e) { }
+}
+async function autoEnd() {
+  if (!S.user || !S.cfg) return; const now = Date.now();
+  for (const x of S.shifts) if (x.staffUid === S.user.uid && isStale(x) && !x._closing) {
+    x._closing = 1; const e = shiftEnd(x); const d = { endAt: e, autoClosed: true }; const rows = endRoundRows(x); if (rows) d.rounds = rows;
+    updateDoc(doc(db, 'shifts', x.id), d).catch(() => { });
+    if (!x.between && now - e < 10 * 60000 && document.visibilityState === 'visible') openReport(x.date, x.type);
+    setTimeout(() => pushSync(), 2500);
+  }
+  const G = {};
+  for (const x of S.shifts) { if (x.between) continue; const e = shiftEnd(x); if (!e || now < e || now - e > 6 * 3600000) continue; G[x.type + '_' + x.date] = x }
+  for (const k in G) {
+    const x = G[k];
+    if (S.shifts.some(y => y.type === x.type && y.date === x.date && !y.between && !y.endAt && !isStale(y))) continue;
+    if (LS.get('rp_' + k)) continue; LS.set('rp_' + k, '1');
+    postReport(x.type, x.date);
+  }
 }
 function shiftEnd(sh) {
   const p = String(sh.hours || '').split(/[–-]/).pop().trim().match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i); if (!p) return null;
@@ -1130,11 +1153,8 @@ async function endShift() {
     if (text) for (const l of lines(text)) await addDoc(collection(db, 'handovers'), { text: l, by: S.me, at: Date.now(), shiftId: sh.id, date: sh.date, type: sh.type, status: 'open' });
     await W(() => updateDoc(doc(db, 'shifts', sh.id), d), 'انتهى الشفت – يعطيك العافية');
     const others = S.shifts.filter(x => x.id !== sh.id && x.type === sh.type && x.date === sh.date && !x.endAt && !x.between && !isStale(x));
-    if (!others.length) {
-      await addDoc(collection(db, 'chat'), { ch: sh.type === 'between' ? 'am' : sh.type, kind: 'report', date: sh.date, type: sh.type, text: 'Shift report', photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() });
-    }
+    if (!others.length && !sh.between) { LS.set('rp_' + sh.type + '_' + sh.date, '1'); postReport(sh.type, sh.date) }
     setTimeout(() => pushSync(), 2500);
-    if (!others.length) notify('admins', 'تقرير الشفت جاهز', (S.cfg.shiftTypes?.[sh.type]?.name || sh.type) + ' · ' + sh.date);
     openReport(sh.date, sh.type);
   } catch (e) { }
 }
@@ -1191,7 +1211,7 @@ const A = {
   'pr-close': () => { const el = $('#printArea'); if (el) { el.hidden = true; el.innerHTML = '' } document.body.classList.remove('printing') },
   'end-round': () => { const sh = myShift(); const r = sh && curRound(sh); if (!r) return; const left = pts(sh).length - doneIn(sh, r.n); confirmSheet('إنهاء الجولة ' + r.n + '؟', left ? `باقي ${left} نقطة، وبتنسجل الجولة غير مكتملة.` : 'كل النقاط مكتملة.', 'end-round-ok', 'إنهاء الجولة') },
   'end-round-ok': () => endRound(),
-  'end-shift': () => { const sh = myShift(); if (!sh) return; if (sh.between && !S.isAdmin) { toast('دوام Between ينقفل لحاله'); return } { const e = shiftEnd(sh); if (!S.isAdmin && e && Date.now() < e - EARLY) { toast('ما تقدر تنهي الشفت قبل الساعة ' + tm(e - EARLY)); return } } const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
+  'end-shift': () => { const sh = myShift(); if (!sh || !S.isAdmin) return; if (sh.between && !S.isAdmin) { toast('دوام Between ينقفل لحاله'); return } { const e = shiftEnd(sh); if (!S.isAdmin && e && Date.now() < e - EARLY) { toast('ما تقدر تنهي الشفت قبل الساعة ' + tm(e - EARLY)); return } } const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
     confirmSheet('إنهاء الشفت؟', sh.role === 'cr' ? 'غرفة التحكم' : `الجولات المنفذة ${n} من ${sh.roundsRequired}.${curRound(sh) ? ' الجولة الجارية بتنتهي.' : ''}${clLeft ? ' باقي ' + clLeft + ' بند في تشييك الإغلاق ما انشيكت.' : ''}`, 'end-shift-ok', 'إنهاء الشفت', `<div class="field"><label for="esHo">بنود تسليم للشفت الجاي (بند بكل سطر، اختياري)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> سلّمت العهدة كاملة</label>' : ''}`) },
   'end-shift-ok': () => endShift(),
   'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => { S.form.cat = b.dataset.v; document.querySelectorAll('#catChips .chip').forEach(x => x.classList.toggle('on', x === b)); const inj = b.dataset.v === 'injury'; $('#injBox').hidden = !inj; $('#lostBox').hidden = b.dataset.v !== 'lost'; $('#villaBox').hidden = inj; $('#fLoc').placeholder = inj ? 'وين صارت الإصابة' : ''; const tk = b.dataset.v === 'task'; $('#taskBox').hidden = !tk; $('#actBox').hidden = tk; $('#deptBox').hidden = inj || tk; $('#fDescL').textContent = tk ? 'وش سويت (اختياري)' : inj ? 'وش صار (وصف الإصابة)' : b.dataset.v === 'lost' ? 'وش الغرض اللي انلقى' : 'وصف المشكلة' }, 'inc-save': () => saveInc(), inc: b => incDetail(b.dataset.v), 'inc-upd': () => updInc(), incf: b => { S.incF = b.dataset.v; render() },
@@ -1277,7 +1297,8 @@ async function getSub() { const reg = await navigator.serviceWorker.register('/s
 function pushSched(sh) {
   if (!sh) return [];
   const out = []; const e = shiftEnd(sh);
-  if (e) out.push({ at: e - 15 * 60000, title: 'نهاية الشفت', body: sh.between ? 'دوام Between ينتهي بعد ربع ساعة' : 'باقي ربع ساعة على نهاية الشفت – جهّز التسليم' });
+  if (e) out.push({ at: e - 15 * 60000, title: 'نهاية الشفت', body: 'باقي ربع ساعة والشفت ينقفل لحاله' });
+  if (e) out.push({ at: e + 60000, title: 'انتهى الشفت', body: sh.between ? 'انتهى دوام Between – يعطيك العافية' : 'الشفت انقفل والتقرير في الشات – يعطيك العافية' });
   const st = sh.closingList ? clStart(sh) : null;
   if (st) { out.push({ at: st, title: 'تشييك الإغلاق', body: 'بدأ وقت تشييك الإغلاق – عندك ساعة ونص' }); out.push({ at: st + CL_DUR - 15 * 60000, title: 'تشييك الإغلاق', body: 'باقي ربع ساعة على نهاية وقت تشييك الإغلاق' }) }
   return out;
@@ -1300,7 +1321,7 @@ async function pushEnable() {
 const notify = (to, title, body) => { if (!S.user) return; pushPost('/notify', { to, title, body: String(body || '').slice(0, 180), except: S.user.uid }) };
 const pushCard = () => pushOn() ? '' : `<button class="item" data-act="push-on" style="border-color:var(--gold)"><span class="tx"><b>🔔 فعّل الإشعارات</b><span class="mute">عشان يوصلك تنبيه حتى لو الجوال مقفول</span></span><span class="pill warn">تفعيل</span></button>`;
 /* ================= ticking ================= */
-let lastSup = 0;
+let lastSup = 0, lastAE = 0;
 setInterval(() => {
   if (S.mode !== 'app') return;
   const el = document.querySelector('[data-deadline]');
@@ -1308,6 +1329,7 @@ setInterval(() => {
   const se = document.querySelector('[data-shend]'); if (se) se.textContent = hhmm(+se.dataset.shend - Date.now());
   const cd = document.querySelector('[data-cldl]'); if (cd) cd.textContent = hhmm(+cd.dataset.cldl - Date.now());
   clAlarmTick();
+  if (Date.now() - lastAE > 15000) { lastAE = Date.now(); autoEnd() }
   if (S.view === 'code') tickCode();
   if (S.view === 'sup' && S.sup === 'board' && !S.sheetOpen && Date.now() - lastSup > 30000 && !['SELECT', 'INPUT'].includes(document.activeElement?.tagName)) { lastSup = Date.now(); render() }
 }, 250);
