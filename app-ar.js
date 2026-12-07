@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '50';
+const APP_V = '51';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -368,7 +368,7 @@ function vStart() {
   const t = T[S.pickType] || {};
   const np = zonesFor(S.pickType).reduce((a, z) => a + (z.points || []).length, 0);
   const night = zonesFor('night').filter(z => z.kind === 'night').map(z => z.name);
-  return `<div class="wrap">${pushCard()}
+  return `<div class="wrap fit">${pushCard()}
   <div class="hero"><span class="sub">${new Date().getHours() < 12 ? 'صباح الخير' : 'مساء الخير'}</span><b style="font-size:24px">${esc(S.me)}</b><span class="sub">${esc(fD.format(new Date()))}</span></div>
   <h1 style="font-size:18px">اختر الشفت</h1>
   ${TYPES.map(k => `<button class="opt ${S.pickType === k ? 'on' : ''}" data-act="ptype" data-v="${k}" aria-pressed="${S.pickType === k}"><span style="display:flex;flex-direction:column"><b>${esc(T[k]?.name || k)}</b><span class="mute" dir="ltr" style="text-align:start">${esc(T[k]?.hours || '')}</span></span><span class="dot"></span></button>`).join('')}
