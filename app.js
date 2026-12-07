@@ -103,7 +103,11 @@ let unsubs = [];
 const clearSubs = () => { unsubs.forEach(u => { try { u() } catch (e) { } }); unsubs = [] };
 
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 2800) }
-async function W(fn, ok) { try { const r = await fn(); if (ok) toast(ok); return r } catch (e) { console.error(e); toast(e && e.code === 'permission-denied' ? 'You don’t have permission for this action' : 'Couldn’t save, try again'); throw e } }
+const QUEUED = 'Saved on phone · will send when back online';
+async function W(fn, ok) { try { const p = fn(); let done = false; p.then(() => { done = true }, () => { });
+  const r = await Promise.race([p, new Promise(res => setTimeout(() => res(W), navigator.onLine ? 6000 : 300))]);
+  if (r === W && !done) { toast(QUEUED); p.catch(e => { console.error(e); toast('Couldn’t save, try again') }); return }
+  if (ok) toast(ok); return r } catch (e) { console.error(e); toast(e && e.code === 'permission-denied' ? 'You don’t have permission for this action' : 'Couldn’t save, try again'); throw e } }
 
 /* ================= shift helpers ================= */
 const pts = sh => (sh.zones || []).flatMap(z => (z.points || []).map(p => ({ id: p.id, name: p.name, zone: z.name, zid: z.id, kind: z.kind })));
@@ -131,8 +135,9 @@ async function compress(file) {
 }
 async function savePhoto(file) {
   const data = await compress(file);
-  const ref = await addDoc(collection(db, 'photos'), { data, at: Date.now(), by: S.me });
-  photoCache.set(ref.id, data);
+  const ref = doc(collection(db, 'photos')); photoCache.set(ref.id, data);
+  const p = setDoc(ref, { data, at: Date.now(), by: S.me }); p.catch(e => console.error(e));
+  await Promise.race([p, new Promise(res => setTimeout(res, navigator.onLine ? 8000 : 200))]);
   return ref.id;
 }
 const imgTag = (id, cls = '', alt = 'Attached photo') => `<img class="${cls}" alt="${alt}" data-ph="${esc(id)}">`;
@@ -192,7 +197,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '58';
+const APP_V = '59';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -446,6 +451,20 @@ function shiftHead(sh, extra) {
 function shiftHeadOld(sh, extra) {
   return `<div class="row"><span class="sub">${esc(({ am: 'Morning Shift', between: 'Between Shift', pm: 'PM Shift', night: 'Night Shift' })[sh.type] || sh.typeLabel)} · started at ${tm(sh.startAt)}</span>${extra || ''}</div>`;
 }
+function nextStep(sh, r, n, H) {
+  const B = (act, v, big, sub, cls = '') => `<button class="next ${cls}" data-act="${act}"${v ? ` data-v="${esc(v)}"` : ''}><b>${big}</b>${sub ? `<span>${sub}</span>` : ''}</button>`;
+  const st = sh.closingList ? clStart(sh) : null;
+  if (st && Date.now() >= st && Date.now() < st + CL_DUR && !S.clOpen) { const L = sh.closingList; const full = L.filter(a => clAreaDone(sh, a) === a.items.length).length; if (full < L.length) return B('cl-toggle', '', '🔔 Closing check', `Left ${L.length - full} areas`, 'warn') }
+  if (r) {
+    const z = (sh.zones || []).find(z => (z.points || []).some(p => !sh.checks?.[key(r.n, p.id)]));
+    if (!z) return B('end-round', '', '✓ End round ' + r.n, 'All points checked', 'ok');
+    const left = pts(sh).length - doneIn(sh, r.n);
+    return S.openZ === z.id ? '' : B('zone', z.id, '▶ Continue round: ' + esc(z.name), `Left ${left} points`);
+  }
+  if (n < sh.roundsRequired) return B('start-round', '', '▶ Start round ' + (n + 1), `of ${sh.roundsRequired} rounds`);
+  if (H.length) return B('incf-ho', '', 'Handover items', `${H.length} open item(s)`, 'warn');
+  return `<div class="next done"><b>✓ All good</b><span>All required rounds done</span></div>`;
+}
 function vRound(sh) {
   const r = curRound(sh); const Pp = pts(sh); const n = r ? r.n : (sh.rounds || []).length;
   const done = r ? doneIn(sh, r.n) : 0; const pct = Pp.length ? Math.round(done / Pp.length * 100) : 0;
@@ -455,6 +474,7 @@ function vRound(sh) {
   if (r) h += `<div class="row" style="align-items:flex-end"><div style="display:flex;flex-direction:column"><span class="sub" id="tl">${left < 0 ? 'Time exceeded' : 'Time left for this round'}</span><span class="big" data-deadline="${r.startAt + sh.minutes * 60000}" style="${left < 0 ? 'color:#E9C77B' : ''}">${mmss(left)}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end"><b style="font-size:26px">${done} / ${Pp.length}</b><span class="sub">Points done</span></div></div><div class="bar"><i style="width:${pct}%"></i></div>`;
   else h += `<b style="font-size:20px">${n >= sh.roundsRequired ? 'All required rounds done' : 'No round in progress'}</b><span class="sub">Finished rounds: ${n} of ${sh.roundsRequired}</span>`;
   h += `</div>`;
+  h += nextStep(sh, r, n, H);
   const AS = myAssigned(); if (AS.length) h += `<button class="item" data-act="go" data-v="task"><span class="tx"><b>Tasks from management</b><span class="mute">Tap to view</span></span><span class="pill warn">${AS.length}</span></button>`;
   if (H.length) h += `<button class="item" data-act="ho-list"><span class="tx"><b>Open handover items</b><span class="mute">Tap to view</span></span><span class="pill bad">${H.length}</span></button>`;
   if (r) {
@@ -466,8 +486,7 @@ function vRound(sh) {
     }).join('') + `</div>`;
     h += `<div class="row" style="flex-wrap:nowrap"><button class="btn2" style="flex:1" data-act="end-round">End round</button><button class="btn2 btn-bad" data-act="new-inc">+ Note</button></div>`;
   } else {
-    if (n < sh.roundsRequired) h += `<button class="btn" data-act="start-round">${IC.play} Start round ${n + 1}</button>`;
-    else h += `<button class="btn2" data-act="start-round">Extra round</button>`;
+    if (n >= sh.roundsRequired) h += `<button class="btn2" data-act="start-round">Extra round</button>`;
     if (n) h += `<div class="card"><b>Rounds</b>${(sh.rounds || []).map(x => `<div class="row"><span>Round ${x.n} · ${tm(x.startAt)} – ${tm(x.endAt)}</span><span>${doneIn(sh, x.n)}/${Pp.length} ${pill(x.status)}</span></div>`).join('')}</div>`;
     h += `<button class="btn2 btn-bad" data-act="new-inc">+ Note / Issue</button>`;
   }
@@ -1080,7 +1099,7 @@ function incCat(v) {
   $('#injBox').hidden = !inj; $('#lostBox').hidden = !lost; $('#taskBox').hidden = !tk;
   $('#actBox').hidden = tk; $('#deptBox').hidden = inj || tk; $('#moreBox').hidden = tk; $('#moreBox').open = inj;
   $('#fDescL').textContent = tk ? 'What did you do (optional)' : inj ? 'What happened (injury description)' : lost ? 'What item was found' : 'Description';
-  $('#qChips').innerHTML = (INC_Q[v] || []).map(q => `<button class="chip" data-act="fq" data-v="${esc(q)}">${esc(q)}</button>`).join('');
+  $('#qChips').innerHTML = ((S.cfg.quick && S.cfg.quick[v]) || INC_Q[v] || []).map(q => `<button class="chip" data-act="fq" data-v="${esc(q)}">${esc(q)}</button>`).join('');
   $('#fDesc').focus({ preventScroll: true });
 }
 const locV = () => { const v = $('#fLoc').value.trim(); return v === 'Villa' ? '' : v };
@@ -1144,6 +1163,8 @@ function drawSettings() {
   <button class="btn2" data-act="zadd">+ Add zone</button>
   <div class="field"><label for="sEq">Equipment (one per line)</label><textarea id="sEq" dir="ltr">${esc((c.equipment || []).join('\n'))}</textarea></div>
   <div class="field"><label for="sTasks">Task types (one per line)</label><textarea id="sTasks" dir="ltr" style="min-height:140px">${esc((c.taskTypes || []).join('\n'))}</textarea></div>
+  <span class="lbl">Quick phrases for notes (one per line, English)</span>
+  ${INC_CAT.map(([k, l]) => `<div class="field"><label for="sq-${k}">${l}</label><textarea id="sq-${k}" dir="ltr" rows="3">${esc(((c.quick && c.quick[k]) || INC_Q[k]).join('\n'))}</textarea></div>`).join('')}
   <div class="field"><label for="sDepts">Departments (one per line)</label><textarea id="sDepts" dir="ltr">${esc((c.depts || []).join('\n'))}</textarea></div>
   <span class="mute">Changes apply to new shifts; running shifts keep their points.</span>
   <button class="btn" data-act="set-save">Save settings</button>`);
@@ -1152,7 +1173,8 @@ function readSettings() {
   const c = S.form.cfg; const st = {};
   for (const k of TYPES) { const o = c.shiftTypes[k] || {}; st[k] = { label: o.label || k.toUpperCase(), name: $('#sn-' + k).value.trim() || k, hours: $('#sh-' + k).value.trim(), rounds: Math.max(1, parseInt($('#sr-' + k).value) || 1), minutes: Math.max(5, parseInt($('#sm-' + k).value) || 60) } }
   const zones = [...document.querySelectorAll('#zl .zrow')].map(el => { const old = c.zones[+el.dataset.i] || {}; const zid = old.id || ('z' + uid()); return { id: zid, name: el.querySelector('.zn').value.trim() || 'Zone', kind: el.querySelector('.zk').value, points: lines(el.querySelector('.zp').value).map((n, j) => ({ id: zid + '-' + (j + 1), name: n })) } });
-  return { shiftTypes: st, staff: c.staff || [], equipment: lines($('#sEq').value), taskTypes: lines($('#sTasks').value), depts: lines($('#sDepts').value), zones };
+  const quick = {}; for (const [k] of INC_CAT) quick[k] = lines($('#sq-' + k).value).slice(0, 12);
+  return { ...c, quick, shiftTypes: st, staff: c.staff || [], equipment: lines($('#sEq').value), taskTypes: lines($('#sTasks').value), depts: lines($('#sDepts').value), zones };
 }
 
 /* ---------- shift actions ---------- */
@@ -1228,7 +1250,8 @@ const A = {
   'back-start': () => { S.startStep = 'type'; render() },
   start: () => startShift(),
   'start-round': () => startRound(),
-  zone: b => { S.openZ = S.openZ === b.dataset.v ? null : b.dataset.v; render() },
+  zone: b => { S.openZ = S.openZ === b.dataset.v ? null : b.dataset.v; render(); if (S.openZ && b.classList.contains('next')) setTimeout(() => document.querySelector(`.zh[data-v="${CSS.escape(S.openZ)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50) },
+  'incf-ho': () => { S.view = 'inc'; S.incF = 'ho'; LS.set('lp_view', 'inc'); render() },
   pt: b => openCheck(b.dataset.v),
   ck: b => { if (!S.ck) return; S.ck.ok = b.dataset.v === '1'; document.querySelectorAll('.choice [data-act=ck]').forEach(x => x.classList.toggle('on', x === b)); $('#ckIncBox').hidden = S.ck.ok; if (!S.ck.ok) $('#ckInc').checked = true },
   'ck-save': () => saveCheck(),
@@ -1382,4 +1405,9 @@ setInterval(() => {
   if (S.view === 'sup' && S.sup === 'board' && !S.sheetOpen && Date.now() - lastSup > 30000 && !['SELECT', 'INPUT'].includes(document.activeElement?.tagName)) { lastSup = Date.now(); render() }
 }, 250);
 
+function netBar() {
+  let b = document.getElementById('offbar'); if (!b) { b = document.createElement('div'); b.id = 'offbar'; b.textContent = '📴 Offline · everything is saved on the phone and sent automatically'; document.body.appendChild(b) }
+  b.hidden = navigator.onLine; document.body.classList.toggle('offline', !navigator.onLine);
+}
+addEventListener('online', () => { netBar(); toast('Back online · sending') }); addEventListener('offline', netBar); netBar();
 boot();
