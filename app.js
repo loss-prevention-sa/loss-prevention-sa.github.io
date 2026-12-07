@@ -192,7 +192,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '57';
+const APP_V = '58';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -280,7 +280,7 @@ function _render() {
   else if (S.view === 'chat') body = vChat();
   else if (S.view === 'inc') body = vInc();
   else if (S.view === 'arch2') body = vArch2();
-  else if (S.view === 'ho') body = vHo();
+  else if (S.view === 'ho') { S.view = 'inc'; S.incF = 'ho'; body = vInc() }
   else if (S.view === 'task') body = vTask();
   else if (S.view === 'sup' && S.isAdmin) body = vSup();
   else if (S.view === 'code' && S.isMgr) body = vCode();
@@ -293,8 +293,8 @@ function renderNav() {
   const el = $('#tabs'); if (!el) return;
   const un = TYPES.reduce((n, c) => n + chatUnread(c), 0);
   const CH = ['chat', 'Chat' + (un ? ` <b class="nb">${un > 9 ? '9+' : un}</b>` : ''), IC.chat];
-  const hn = openHandovers().length; const HO = ['ho', 'Handover' + (hn ? ` <b class="nb">${hn > 9 ? '9+' : hn}</b>` : ''), IC.list];
-  let t = [['shift', 'Shift', IC.shield], CH, ['inc', 'Notes & Tasks', IC.flag], HO];
+  const hn = openHandovers().length;
+  let t = [['shift', 'Shift', IC.shield], CH, ['inc', 'Notes & Tasks' + (hn ? ` <b class="nb">${hn > 9 ? '9+' : hn}</b>` : ''), IC.flag]];
   if (S.role === 'management') t = [['sup', 'Management', IC.grid], CH, ['code', 'Code', IC.key]];
   else if (S.isMgr) t.push(['sup', 'Management', IC.grid], ['code', 'Code', IC.key]);
   else if (S.isAdmin) t.push(['sup', 'Supervisor', IC.grid]);
@@ -654,13 +654,14 @@ function vInc() {
   const sh = myShift(); const AS = myAssigned();
   let inc = [], tsk = [];
   if (sh) { const g = group(sh.date, sh.type); inc = g.inc; tsk = g.tsk }
-  const f = ['all', 'notes', 'tasks'].includes(S.incF) ? S.incF : 'all';
+  const f = ['all', 'notes', 'tasks', 'ho'].includes(S.incF) ? S.incF : 'all'; const H = openHandovers();
   const items = [...(f !== 'tasks' ? inc.map(i => ({ at: i.at, h: incCard(i) })) : []), ...(f !== 'notes' ? tsk.map(t => ({ at: t.startAt, h: taskCard(t) })) : [])].sort((x, y) => y.at - x.at);
   return `<div class="wrap">${AS.length ? `<button class="item" data-act="go" data-v="task"><span class="tx"><b>Tasks from management</b><span class="mute">Tap to view</span></span><span class="pill warn">${AS.length}</span></button>` : ''}
   <div class="row"><h1 style="font-size:20px">Notes & Tasks</h1><button class="btn" style="min-height:44px" data-act="new-inc">+ New</button></div>
   <span class="mute">${sh ? 'Logged in the current shift' : 'Start your shift to see its notes and tasks'}</span>
-  <div class="chips">${[['all', 'All'], ['notes', 'Notes'], ['tasks', 'Tasks']].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-act="incf" data-v="${k}">${l}</button>`).join('')}<button class="chip" data-act="go" data-v="arch2">Archive</button></div>
-  <div class="list">${items.length ? items.map(x => x.h).join('') : '<div class="empty">Nothing logged in this shift yet</div>'}</div></div>`;
+  <div class="subtabs">${[['all', 'All'], ['notes', 'Notes'], ['tasks', 'Tasks'], ['ho', 'Handover' + (H.length ? ` <b class="nb">${H.length}</b>` : '')]].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-act="incf" data-v="${k}">${l}</button>`).join('')}<button class="chip" data-act="go" data-v="arch2">Archive</button></div>
+  ${f === 'ho' ? `<span class="mute">Items that need follow-up from previous shifts. Tap “Resolved” when done.</span><button class="btn2" data-act="new-ho">+ Handover item</button>${H.length ? H.map(hoCard).join('') : '<div class="empty">No open handover items</div>'}</div>` :
+  `<div class="list">${items.length ? items.map(x => x.h).join('') : '<div class="empty">Nothing logged in this shift yet</div>'}</div></div>`}`;
 }
 function vArch2() {
   const T = S.cfg.shiftTypes || {}; const m = new Map();
