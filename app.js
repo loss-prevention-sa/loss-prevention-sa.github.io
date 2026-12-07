@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '48';
+const APP_V = '49';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -214,7 +214,7 @@ function onUser(u) {
     S.mode = 'login';
     unsubs.push(onSnapshot(doc(db, 'members', u.uid), s => {
       const m = s.exists() ? s.data() : null; S.member = m;
-      if (m && m.active) { if (S.mode !== 'app') { S.me = m.name; S.mode = 'app'; startData() } }
+      if (m && m.active) { if (S.mode !== 'app') { S.me = m.name; S.mode = 'app'; startData(); setTimeout(() => pushSync(), 4000) } }
       else { if (S.mode === 'app') { clearData(); S.loginMsg = m ? 'Your access was stopped by the admin.' : '' } S.mode = 'login'; render() }
     }, () => { S.mode = 'login'; render() }));
     unsubs.push(onSnapshot(doc(db, 'requests', u.uid), s => {
@@ -228,7 +228,7 @@ function onUser(u) {
       let ok = norm(u.email) === 'baselbadawood17@gmail.com' && u.emailVerified, name = u.displayName || u.email, role = 'owner';
       try { const a = await getDoc(doc(db, 'admins', u.uid)); if (a.exists()) { ok = true; name = a.data().name || name; role = a.data().role || 'owner'; S.canAdmins = !!a.data().canAdmins } } catch (e) { }
       if (!ok) { S.mode = 'notadmin'; render(); return }
-      S.isAdmin = true; S.role = role; S.isSuper = role === 'owner' || !!S.canAdmins; S.isMgr = role === 'owner' || role === 'management'; S.me = name; S.mode = 'app';
+      S.isAdmin = true; S.role = role; S.isSuper = role === 'owner' || !!S.canAdmins; S.isMgr = role === 'owner' || role === 'management'; S.me = name; S.mode = 'app'; setTimeout(() => pushSync(), 4000);
       if (role === 'management') { S.view = ['sup', 'code'].includes(S.view) ? S.view : 'sup'; if (!['assign', 'mgmt', 'issues', 'board', 'report', 'arch', 'perf', 'staff', 'settings'].includes(S.sup)) S.sup = 'mgmt' }
       startData();
     })();
@@ -368,7 +368,7 @@ function vStart() {
   const t = T[S.pickType] || {};
   const np = zonesFor(S.pickType).reduce((a, z) => a + (z.points || []).length, 0);
   const night = zonesFor('night').filter(z => z.kind === 'night').map(z => z.name);
-  return `<div class="wrap">
+  return `<div class="wrap">${pushCard()}
   <div class="hero"><span class="sub">${new Date().getHours() < 12 ? 'Good morning' : 'Good evening'}</span><b style="font-size:24px">${esc(S.me)}</b><span class="sub">${esc(fD.format(new Date()))}</span></div>
   <h1 style="font-size:18px">Choose your shift</h1>
   ${TYPES.map(k => `<button class="opt ${S.pickType === k ? 'on' : ''}" data-act="ptype" data-v="${k}" aria-pressed="${S.pickType === k}"><span style="display:flex;flex-direction:column"><b>${esc(T[k]?.name || k)}</b><span class="mute" dir="ltr" style="text-align:start">${esc(T[k]?.hours || '')}</span></span><span class="dot"></span></button>`).join('')}
@@ -415,7 +415,7 @@ function vRound(sh) {
   const done = r ? doneIn(sh, r.n) : 0; const pct = Pp.length ? Math.round(done / Pp.length * 100) : 0;
   const left = r ? r.startAt + sh.minutes * 60000 - Date.now() : 0;
   const H = openHandovers();
-  let h = `<div class="wrap"><div class="hero">${shiftHead(sh, `<span class="pill" style="background:#3A352C;color:#F5F1EA">Round ${r ? r.n : Math.min(n + 1, sh.roundsRequired)} of ${sh.roundsRequired}</span>`)}`;
+  let h = `<div class="wrap">${pushCard()}<div class="hero">${shiftHead(sh, `<span class="pill" style="background:#3A352C;color:#F5F1EA">Round ${r ? r.n : Math.min(n + 1, sh.roundsRequired)} of ${sh.roundsRequired}</span>`)}`;
   if (r) h += `<div class="row" style="align-items:flex-end"><div style="display:flex;flex-direction:column"><span class="sub" id="tl">${left < 0 ? 'Time exceeded' : 'Time left for this round'}</span><span class="big" data-deadline="${r.startAt + sh.minutes * 60000}" style="${left < 0 ? 'color:#E9C77B' : ''}">${mmss(left)}</span></div><div style="display:flex;flex-direction:column;align-items:flex-end"><b style="font-size:26px">${done} / ${Pp.length}</b><span class="sub">Points done</span></div></div><div class="bar"><i style="width:${pct}%"></i></div>`;
   else h += `<b style="font-size:20px">${n >= sh.roundsRequired ? 'All required rounds done' : 'No round in progress'}</b><span class="sub">Finished rounds: ${n} of ${sh.roundsRequired}</span>`;
   h += `</div>`;
@@ -577,7 +577,7 @@ async function postsSend() {
   if (!rows.length) { toast('Choose names and posts first'); return }
   const m = { ch: f.ch, kind: 'posts', posts: rows, text: rows.map(r => r.name + ': ' + r.post).join(' | ').slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: S.role === 'management' ? 'Management' : '', at: Date.now() };
   closeSheet();
-  try { await W(() => addDoc(collection(db, 'chat'), m), 'Rotation sent') } catch (e) { }
+  try { await W(() => addDoc(collection(db, 'chat'), m), 'Rotation sent'); notify('ch:' + m.ch, 'New post rotation', rows.map(r => r.name + ': ' + r.post).join(' · ')) } catch (e) { }
   chatScroll();
 }
 function chatScroll() { const l = $('#chatList'); if (l) l.scrollTop = l.scrollHeight }
@@ -590,7 +590,7 @@ async function chatSend() {
   if (S.chatUploading) { toast('Wait for the photo to upload'); return }
   const m = { ch: chatCur(), text: t.slice(0, 1000), photo: S.chatPhoto || null, by: S.me, uid: S.user.uid, role: S.role === 'management' ? 'Management' : '', at: Date.now() };
   S.chatDraft = ''; S.chatPhoto = null; const inp = $('#chatIn'); if (inp) inp.value = '';
-  try { await W(() => addDoc(collection(db, 'chat'), m)) } catch (e) { S.chatDraft = t; }
+  try { await W(() => addDoc(collection(db, 'chat'), m)); notify('ch:' + m.ch, 'Chat ' + (S.cfg.shiftTypes?.[m.ch]?.label || m.ch), S.me + ': ' + (t || 'Photo')) } catch (e) { S.chatDraft = t; }
   render(); chatScroll();
 }
 const hasCR = s => s.role === 'cr' || (s.cr && ((s.cr.code && s.cr.code !== 'none') || (s.cr.log || []).length || Object.values(s.cr.lobby || {}).some(v => v !== '' && v != null)));
@@ -743,7 +743,7 @@ async function saveAssign() {
   const f = S.form; if (f.uploading) { toast('Wait for photos to upload'); return }
   const d = { assignedTo: $('#asTo').value, assignedBy: S.me, type: $('#asType').value, location: $('#asLoc').value.trim(), notes: $('#asNote').value.trim(), due: $('#asDue').value || '', urgent: $('#asUrg').checked, photos: f.photos, startAt: Date.now(), endAt: null, status: 'Pending', date: dayStr(new Date()), shiftId: null };
   d.staff = d.assignedTo === 'ALL' ? 'All staff' : d.assignedTo;
-  closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'Assignment sent') } catch (e) { }
+  closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'Assignment sent'); notify(d.assignedTo === 'ALL' ? 'onduty' : 'name:' + d.assignedTo, (d.urgent ? '⚠️ ' : '') + 'Task from management', d.type + (d.location ? ' – ' + d.location : '')) } catch (e) { }
 }
 function vPerf() {
   const cut = cutoffDay(); const m = new Map();
@@ -1027,7 +1027,7 @@ async function saveInc() {
   const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, at: Date.now(), cat: f.cat || 'obs', desc, location: $('#fLoc').value.trim(), villa: $('#fVilla').value.trim(), dept: f.cat === 'injury' ? '' : $('#fDept').value, status: 'Closed', actions: $('#fAct').value.trim(), photos: f.photos, afterPhotos: [] };
   if (f.cat === 'lost') d.lost = { own: f.own || 'unknown', name: f.own === 'unknown' ? '' : $('#oName').value.trim(), by: $('#oBy').value.trim(), kept: $('#oKept').value.trim() };
   if (f.cat === 'injury') { const g = f.who !== 'emp'; d.inj = { who: g ? 'guest' : 'emp', name: $('#iName').value.trim(), id: g ? '' : $('#iId').value.trim(), dept: g ? '' : $('#iDept').value.trim(), sec: $('#iSec').value.trim(), oth: $('#iOth').value.trim() }; if (!g && !d.inj.name) { toast('Enter the injured employee’s name'); return } }
-  closeSheet(); try { await W(() => addDoc(collection(db, 'incidents'), d), 'Sent') } catch (e) { }
+  closeSheet(); try { await W(() => addDoc(collection(db, 'incidents'), d), 'Sent'); if (d.cat === 'injury') notify('all', 'Code Blue 🔵', (d.location || '') + (d.villa ? ' – ' + d.villa : '') + ' · ' + S.me) } catch (e) { }
 }
 function incDetail(id) {
   const i = S.incidents.find(x => x.id === id); if (!i) return;
@@ -1064,7 +1064,7 @@ function taskDetail(id) {
 }
 async function updTask() { const f = S.form; if (f.uploading) { toast('Wait for photos to upload'); return } const t = S.tasks.find(x => x.id === f.id); const d = { status: f.status, notes: $('#tNote').value.trim(), photos: f.photos }; if (f.status === 'Completed' && !t?.endAt) d.endAt = Date.now(); if (f.status !== 'Completed') d.endAt = null; if (t?.assignedBy && f.status !== 'Pending' && !S.isMgr) { const sh = myShift(); if (sh && !t.shiftId) { d.shiftId = sh.id; d.date = sh.date; d.shiftType = sh.type } if (t.assignedTo === 'ALL') d.staff = S.me; if (f.status === 'Completed') d.doneBy = S.me } closeSheet(); try { await W(() => updateDoc(doc(db, 'tasks', f.id), d), 'Saved') } catch (e) { } }
 function hoForm() { openSheet(`${head2('Handover item for the next shift')}<div class="field"><label for="hoText">What needs follow-up?</label><textarea id="hoText" placeholder="Example: Safe in room 114 needs decoding, notify RSG"></textarea></div><button class="btn" data-act="ho-save">Add</button>`) }
-async function saveHo() { const sh = myShift(); const text = $('#hoText').value.trim(); if (!text) { toast('Write the item'); return } closeSheet(); try { await W(() => addDoc(collection(db, 'handovers'), { text, by: S.me, at: Date.now(), shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '', status: 'open' }), 'Added') } catch (e) { } }
+async function saveHo() { const sh = myShift(); const text = $('#hoText').value.trim(); if (!text) { toast('Write the item'); return } closeSheet(); try { await W(() => addDoc(collection(db, 'handovers'), { text, by: S.me, at: Date.now(), shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '', status: 'open' }), 'Added'); notify('onduty', 'New handover item', text) } catch (e) { } }
 function hoList() { const H = openHandovers(); openSheet(`${head2('Open handover items')}${H.length ? H.map(hoCard).join('') : '<div class="empty">None</div>'}`) }
 
 /* ---------- settings ---------- */
@@ -1105,7 +1105,7 @@ async function startShift() {
   if (tk0) d.equipIn = []; else d.eqTaker = true;
   if (S.pickRole === 'patrol') { d.closingList = S.cfg.closing || CLOSING; d.closing = {} }
   S.startStep = 'type'; S.equip = {};
-  try { await W(() => addDoc(collection(db, 'shifts'), d), 'Shift started') } catch (e) { }
+  try { await W(() => addDoc(collection(db, 'shifts'), d), 'Shift started'); setTimeout(() => pushSync(), 2500) } catch (e) { }
 }
 async function startRound() { const sh = myShift(); if (!sh || curRound(sh)) return; const n = (sh.rounds || []).length + 1; try { await W(() => updateDoc(doc(db, 'shifts', sh.id), { rounds: [...(sh.rounds || []), { n, startAt: Date.now(), endAt: null, status: 'active' }] })); S.openZ = null } catch (e) { } }
 function endRoundRows(sh) { const r = curRound(sh); if (!r) return null; const all = doneIn(sh, r.n) === pts(sh).length; const st = all ? (Date.now() <= r.startAt + sh.minutes * 60000 ? 'completed' : 'late') : 'incomplete'; return sh.rounds.map(x => x.n === r.n ? { ...x, endAt: Date.now(), status: st } : x) }
@@ -1123,6 +1123,8 @@ async function endShift() {
     if (!others.length) {
       await addDoc(collection(db, 'chat'), { ch: sh.type === 'between' ? 'am' : sh.type, kind: 'report', date: sh.date, type: sh.type, text: 'Shift report', photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() });
     }
+    setTimeout(() => pushSync(), 2500);
+    if (!others.length) notify('admins', 'Shift report ready', (S.cfg.shiftTypes?.[sh.type]?.name || sh.type) + ' · ' + sh.date);
     openReport(sh.date, sh.type);
   } catch (e) { }
 }
@@ -1160,6 +1162,7 @@ const A = {
   'ck-save': () => saveCheck(),
   cl: b => openCheck(b.dataset.v, true),
   'cl-toggle': () => { S.clOpen = !S.clOpen; render() },
+  'push-on': () => pushEnable(),
   'cl-ok': b => clOk(b.dataset.v),
   'chat-ch': b => { S.chatDraft = $('#chatIn')?.value || ''; S.chatCh = b.dataset.v; render(); chatScroll() },
   'chat-send': () => chatSend(),
@@ -1186,7 +1189,7 @@ const A = {
   'new-ho': () => hoForm(), 'ho-save': () => saveHo(), 'ho-list': () => hoList(),
   'ho-close': b => { const id = b.dataset.v; W(() => updateDoc(doc(db, 'handovers', id), { status: 'closed', closedBy: S.me, closedAt: Date.now() }), 'Done').then(() => { if (S.sheetOpen) hoList(); else render() }).catch(() => { }) },
   fst: b => { if (!S.form) return; S.form.status = b.dataset.v; document.querySelectorAll('#stChips .chip').forEach(x => x.classList.toggle('on', x === b)) },
-  crcode: b => { const sh = myShift(); if (sh) W(() => updateDoc(doc(db, 'shifts', sh.id), { 'cr.code': b.dataset.v })).catch(() => { }) },
+  crcode: b => { const sh = myShift(); const v = b.dataset.v; if (sh) W(() => updateDoc(doc(db, 'shifts', sh.id), { 'cr.code': v })).then(() => { if (v === 'red' || v === 'yellow') notify('all', v === 'red' ? 'Code Red 🔴' : 'Code Yellow 🟡', 'Called by ' + S.me + ' from the Control Room') }).catch(() => { }) },
   crlog: () => { const sh = myShift(); const t = $('#crText').value.trim(); if (!sh || !t) return; W(() => updateDoc(doc(db, 'shifts', sh.id), { 'cr.log': [...(sh.cr?.log || []), { at: Date.now(), text: t, by: S.me }] }), 'Added').catch(() => { }) },
   crlobby: () => { const sh = myShift(); if (!sh) return; const lb = {}; for (const k of ['occ', 'rooms', 'inh', 'arr', 'dep']) { const v = $('#lb-' + k).value.trim(); if (v !== '') lb[k] = v } W(() => updateDoc(doc(db, 'shifts', sh.id), { 'cr.lobby': lb }), 'Saved').catch(() => { }) },
   close: () => closeSheet(),
@@ -1252,6 +1255,40 @@ document.addEventListener('keydown', e => {
   if ((t.id === 'adPw' || t.id === 'adId') && e.key === 'Enter') adminLogin();
 });
 
+
+/* ================= push notifications ================= */
+const PUSH = 'https://lp-push.baselbadawood17.workers.dev', PT = 'lp-7f3a9c21';
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent);
+const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const pushOn = () => LS.get('lp_push') === '1' && window.Notification && Notification.permission === 'granted';
+const pushPost = (path, b) => fetch(PUSH + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-lp': PT }, body: JSON.stringify(b) }).then(r => r.json()).catch(() => null);
+const b64ToU8 = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)) };
+async function getSub() { const reg = await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; return reg.pushManager.getSubscription() }
+function pushSched(sh) {
+  if (!sh) return [];
+  const out = []; const e = shiftEnd(sh);
+  if (e) out.push({ at: e - 15 * 60000, title: 'Shift ending', body: sh.between ? 'Between shift ends in 15 minutes' : '15 minutes left in the shift – prepare the handover' });
+  const st = sh.closingList ? clStart(sh) : null;
+  if (st) { out.push({ at: st, title: 'Closing checklist', body: 'Closing checklist time started – you have 1.5 hours' }); out.push({ at: st + CL_DUR - 15 * 60000, title: 'Closing checklist', body: '15 minutes left for the closing checklist' }) }
+  return out;
+}
+async function pushSync(test) {
+  if (!pushOn() || !('serviceWorker' in navigator)) return;
+  try { const sub = await getSub(); if (!sub) return; const sh = myShift(); await pushPost('/sub', { sub: sub.toJSON(), uid: S.user?.uid, name: S.me, admin: !!S.isAdmin, ch: sh ? (sh.between ? 'between' : sh.type) : null, sched: pushSched(sh), test }) } catch (e) { }
+}
+async function pushEnable() {
+  if (isIOS && !isStandalone()) { openSheet(`${head2('Enable notifications')}<span>To get notifications on iPhone, add the site to your Home Screen first:</span><div class="card" style="gap:8px"><span>1. Tap the Share button in Safari</span><span>2. Choose “Add to Home Screen”</span><span>3. Open the app from the Home Screen</span><span>4. Tap “Enable notifications” again</span></div><button class="btn" data-act="close">OK</button>`); return }
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) { toast('This device doesn’t support notifications'); return }
+  try {
+    const p = await Notification.requestPermission(); if (p !== 'granted') { toast('Allow notifications in your phone settings'); return }
+    const reg = await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready;
+    const k = await fetch(PUSH + '/key').then(r => r.json());
+    let sub = await reg.pushManager.getSubscription(); if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(k.key) });
+    LS.set('lp_push', '1'); await pushSync('Notifications enabled ✅'); toast('Notifications enabled'); render();
+  } catch (e) { console.error(e); toast('Couldn’t enable notifications') }
+}
+const notify = (to, title, body) => { if (!S.user) return; pushPost('/notify', { to, title, body: String(body || '').slice(0, 180), except: S.user.uid }) };
+const pushCard = () => pushOn() ? '' : `<button class="item" data-act="push-on" style="border-color:var(--gold)"><span class="tx"><b>🔔 Enable notifications</b><span class="mute">Get alerts even when your phone is locked</span></span><span class="pill warn">Enable</span></button>`;
 /* ================= ticking ================= */
 let lastSup = 0;
 setInterval(() => {
