@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '55';
+const APP_V = '56';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -581,7 +581,7 @@ function vChat() {
   return `<div class="wrap chatw"><div class="chips" id="chatTabs">${chatTabs()}</div><span class="mute">دردشة شفت ${esc(S.cfg.shiftTypes?.[c]?.name || c)} · يشوفها كل التيم والإدارة</span>
   ${postsDue(c) ? `<div class="note">صار لها ساعتين أو أكثر من آخر تقسيمة، سوّوا تقسيمة جديدة</div>` : ''}
   <button class="btn2" style="border-color:var(--gold);color:var(--goldInk)" data-act="posts-open">+ التقسيمة (كل ساعتين)</button>
-  <div class="clist" id="chatList">${chatMsgs(c)}</div>
+  <div class="clist" id="chatList" data-c="${c}">${chatMsgs(c)}</div>
   <div class="cbox">${S.chatPhoto ? `<div class="photos">${imgTag(S.chatPhoto)}<button class="btn2" data-act="chat-unph" style="min-height:36px">شيل الصورة</button></div>` : ''}<div class="crow"><textarea id="chatIn" rows="1" placeholder="اكتب رسالة…">${esc(S.chatDraft)}</textarea><label class="cph" aria-label="إرفاق صورة">صورة<input type="file" accept="image/*" data-up="chat"></label><button class="btn" data-act="chat-send" style="min-height:44px">إرسال</button></div></div></div>`;
 }
 const POSTS = ['Patrolling', 'Control Room (CR)', 'B Level', 'Gate', 'Lobby', 'Loading Area'];
@@ -615,7 +615,7 @@ async function postsSend() {
 }
 function chatScroll() { const l = $('#chatList'); if (l) l.scrollTop = l.scrollHeight }
 function chatUpdate() {
-  if (S.view === 'chat' && $('#chatList')) { const c = chatCur(); LS.set('lp_chat_' + c, Date.now()); $('#chatList').innerHTML = chatMsgs(c); $('#chatTabs').innerHTML = chatTabs(); hydrate($('#chatList')); chatScroll() }
+  if (S.view === 'chat' && $('#chatList')) { const c = chatCur(); if ($('#chatList').dataset.c !== c) { render(); chatScroll(); renderNav(); return } LS.set('lp_chat_' + c, Date.now()); $('#chatList').innerHTML = chatMsgs(c); $('#chatTabs').innerHTML = chatTabs(); hydrate($('#chatList')); chatScroll() }
   renderNav();
 }
 async function chatSend() {
