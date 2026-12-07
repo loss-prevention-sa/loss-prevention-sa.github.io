@@ -209,12 +209,19 @@ details.more[open]{display:flex;flex-direction:column;gap:12px}
 
 .install-arrow{text-align:center;font-size:34px;color:#0A84FF;animation:bob 1s ease-in-out infinite}
 @keyframes bob{50%{transform:translateY(8px)}}
+
+.menu-btn{min-height:38px!important;min-width:42px;padding:0 10px!important;font-size:20px!important;line-height:1}
+.mlist{display:flex;flex-direction:column;gap:8px}
+.mitem{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);text-align:start;font-size:16px}
+.mitem .mic{font-size:22px;width:28px;text-align:center}
+.cat-tile.sel{background:#141414;color:#F5F1EA;border-color:#141414}
+.msg.veh{border-color:#E9B949}
 </style>
 </head>
 <body>
 <div id="root"><div class="login"><div class="frame"><div class="mark"><span class="wordmark serif">LOSS PREVENTION</span><span class="mute">Loading…</span></div></div></div></div>
 <div class="sheet" id="sheet" hidden><button class="sheet-bg" data-act="close" aria-label="Close"></button><div class="sheet-card" role="dialog" aria-modal="true" id="sheetBody"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script>(function(){var L="en";try{L=localStorage.getItem("lp_lang")||"en"}catch(e){}var d=document.documentElement;d.lang=L;d.dir=L==="ar"?"rtl":"ltr";var s=document.createElement("script");s.type="module";s.src=(L==="ar"?"app-ar.js":"app.js")+"?v=62";document.body.appendChild(s)})();</script>
+<script>(function(){var L="en";try{L=localStorage.getItem("lp_lang")||"en"}catch(e){}var d=document.documentElement;d.lang=L;d.dir=L==="ar"?"rtl":"ltr";var s=document.createElement("script");s.type="module";s.src=(L==="ar"?"app-ar.js":"app.js")+"?v=63";document.body.appendChild(s)})();</script>
 </body>
 </html>

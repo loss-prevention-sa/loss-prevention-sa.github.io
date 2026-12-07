@@ -197,7 +197,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '62';
+const APP_V = '63';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -285,13 +285,14 @@ function _render() {
   else if (S.view === 'chat') body = vChat();
   else if (S.view === 'inc') body = vInc();
   else if (S.view === 'arch2') body = vArch2();
+  else if (S.view === 'dispatch') body = vDispatch();
   else if (S.view === 'ho') { S.view = 'inc'; S.incF = 'ho'; body = vInc() }
   else if (S.view === 'task') body = vTask();
   else if (S.view === 'sup' && S.isAdmin) body = vSup();
   else if (S.view === 'code' && S.isMgr) body = vCode();
   else if (S.role === 'management') body = vSup();
   else body = vShift();
-  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${testOn() ? '<span class="pill warn">🧪 Test</span>' : ''}${S.role === 'management' ? '<span class="pill" style="background:#B8934F;color:#141414">Management</span>' : S.role === 'supervisor' ? '<span class="pill mute">Supervisor</span>' : S.isAdmin ? '<span class="pill mute">Admin</span>' : ''}${LANG_BTN()}<button class="btn2" data-act="logout-ask" style="min-height:36px;padding:0 10px;font-size:13px">Sign out</button></div></div></header><main>${body}</main><nav class="tabs" aria-label="Sections"><div class="in" id="tabs"></div></nav>`;
+  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${testOn() ? '<span class="pill warn">🧪 Test</span>' : ''}${S.role === 'management' ? '<span class="pill" style="background:#B8934F;color:#141414">Management</span>' : S.role === 'supervisor' ? '<span class="pill mute">Supervisor</span>' : S.isAdmin ? '<span class="pill mute">Admin</span>' : ''}<button class="btn2 menu-btn" data-act="menu" aria-label="Menu">☰</button></div></div></header><main>${body}</main><nav class="tabs" aria-label="Sections"><div class="in" id="tabs"></div></nav>`;
   renderNav(); hydrate();
 }
 function renderNav() {
@@ -586,6 +587,38 @@ async function printClosing(list) {
 const chatSeen = c => +(LS.get('lp_chat_' + c) || 0);
 const chatUnread = c => (S.chat || []).filter(m => m.ch === c && m.at > chatSeen(c) && m.uid !== S.user?.uid).length;
 const chatCur = () => { const t = S.chatCh || myShift()?.type || guessType(); return t === 'between' ? 'am' : t };
+const VT = { mobility: ['🛵', 'Mobility'], van: ['🚐', 'Van'] };
+function vehCard(m, me) { const v = VT[m.vtype] || ['🚗', m.vtype]; return `<div class="msg posts veh"><b>${v[0]} Vehicle assigned · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b><div class="prow"><span>Type</span><span class="pill">${esc(v[1])}</span></div><div class="prow"><span>Plate</span><b dir="ltr">${esc(m.plate)}</b></div><div class="prow"><span>Guest</span><b>${esc(m.guest)}</b></div></div>` }
+function menuOpen() {
+  const it = (act, ic, l, v = '') => `<button class="mitem" data-act="${act}"${v ? ` data-v="${v}"` : ''}><span class="mic">${ic}</span><b>${l}</b></button>`;
+  openSheet(`${head2('Menu')}<span class="mute">${esc(S.me)}</span><div class="mlist">
+  ${it('go', '🚐', 'Dispatcher · Vehicle assignment', 'dispatch')}
+  ${it('go', '🗂️', 'Archive', 'arch2')}
+  ${it('push-on', '🔔', pushOn() ? 'Notifications on ✓' : 'Enable notifications')}
+  ${isStandalone() ? '' : it('install', '📲', 'Install the app')}
+  ${it('lang', '🌐', LANG === 'ar' ? 'English' : 'عربي')}
+  ${it('logout-ask', '↩︎', 'Sign out')}</div>`);
+}
+function vDispatch() {
+  const f = S.dv || (S.dv = { type: 'mobility' }); const today = dayStr(new Date());
+  const L = (S.chat || []).filter(m => m.kind === 'vehicle' && dayStr(new Date(m.at)) === today).sort((a, b) => b.at - a.at);
+  return `<div class="wrap"><div class="row"><h1 style="font-size:20px;margin:0">Dispatcher</h1><span class="mute">Vehicle assignment</span></div>
+  <span class="lbl">Vehicle type</span>
+  <div class="cat-grid">${Object.entries(VT).map(([k, [ic, l]]) => `<button class="cat-tile${f.type === k ? ' sel' : ''}" data-act="dv-type" data-v="${k}"><span class="ic">${ic}</span><b>${l}</b></button>`).join('')}</div>
+  <div class="field"><label for="dvPlate">Vehicle plate number</label><input id="dvPlate" dir="ltr" autocapitalize="characters" placeholder="1234 ABC" value="${esc(f.plate || '')}"></div>
+  <div class="field"><label for="dvGuest">Guest name</label><input id="dvGuest" placeholder="Guest name" value="${esc(f.guest || '')}"></div>
+  <button class="btn" data-act="dv-send">Submit</button>
+  <span class="lbl" style="margin-top:6px">Today (${L.length})</span>
+  ${L.length ? L.map(m => `<div class="item" style="cursor:default"><span class="tx"><b>${(VT[m.vtype] || ['🚗'])[0]} ${esc((VT[m.vtype] || [, m.vtype])[1])} · <span dir="ltr">${esc(m.plate)}</span></b><span class="mute">${esc(m.guest)} · ${tm(m.at)} · ${esc(m.by)}</span></span></div>`).join('') : '<div class="empty">No vehicles assigned today</div>'}</div>`;
+}
+async function dvSend() {
+  const f = S.dv || {}; const plate = ($('#dvPlate')?.value || '').trim().toUpperCase(), guest = ($('#dvGuest')?.value || '').trim();
+  f.plate = plate; f.guest = guest;
+  if (!plate) { toast('Enter the plate number'); $('#dvPlate')?.focus(); return } if (!guest) { toast('Enter the guest name'); $('#dvGuest')?.focus(); return }
+  const v = VT[f.type] || ['🚗', f.type];
+  const m = { ch: 'all', kind: 'vehicle', vtype: f.type, plate: plate.slice(0, 30), guest: guest.slice(0, 80), text: `Vehicle assigned – ${v[1]} – ${plate} – ${guest}`.slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() };
+  try { await W(() => addDoc(collection(db, 'chat'), m), 'Vehicle logged and sent to chat'); notify('all', v[0] + ' Vehicle assigned', `${v[1]} · ${plate} · ${guest} (${S.me})`); S.dv = { type: f.type }; render() } catch (e) { }
+}
 function chatMsgs(c) {
   const L = (S.chat || []).filter(m => m.ch === c); if (!L.length) return '<div class="empty">Start chatting with the shift</div>';
   let last = '';
@@ -593,6 +626,7 @@ function chatMsgs(c) {
     const d = fDay(dayStr(new Date(m.at))); const sep = d !== last ? `<div class="cday">${esc(d)}</div>` : ''; last = d;
     const me = m.uid === S.user?.uid;
     if (m.kind === 'report') { const T = S.cfg.shiftTypes?.[m.type] || {}; return sep + `<div class="msg posts"><b>Shift report ready · ${tm(m.at)}</b><span>${esc(T.name || m.type)} · ${esc(fDayE(m.date))}</span><button class="btn" style="min-height:44px" data-act="rep-open" data-d="${esc(m.date)}" data-t="${esc(m.type)}">View & send report</button></div>` }
+    if (m.kind === 'vehicle') return sep + vehCard(m, me);
     if (m.kind === 'posts') return sep + `<div class="msg posts"><b>Post rotation · ${tm(m.at)} · by ${me ? 'You' : esc(m.by)}</b>${(m.posts || []).map(p => `<div class="prow"><span>${esc(p.name)}</span><span class="pill">${esc(p.post)}</span></div>`).join('')}</div>`;
     return sep + `<div class="msg${me ? ' me' : ''}"><b>${me ? 'You' : esc(m.by)}${m.role ? ' · ' + esc(m.role) : ''} · ${tm(m.at)}</b>${m.text ? `<span>${esc(m.text)}</span>` : ''}${m.photo ? imgTag(m.photo, 'cimg') : ''}</div>`;
   }).join('');
@@ -1236,7 +1270,7 @@ function openReport(date, type) {
 /* ================= events ================= */
 const A = {
   lang: () => { LS.set('lp_lang', LANG === 'ar' ? 'en' : 'ar'); location.reload() },
-  go: b => { S.view = b.dataset.v; LS.set('lp_view', S.view); render(); ($('#root')||{}).scrollTop = 0; if (S.view === 'chat') chatScroll() },
+  go: b => { if (S.sheetOpen) closeSheet(); S.view = b.dataset.v; LS.set('lp_view', S.view); render(); ($('#root')||{}).scrollTop = 0; if (S.view === 'chat') chatScroll() },
   login: () => doLogin(),
   'adm-open': () => { S.adminForm = true; S.loginMsg = ''; render() },
   'adm-close': () => { S.adminForm = false; S.loginMsg = ''; render() },
@@ -1281,6 +1315,10 @@ const A = {
     confirmSheet('End shift?', sh.role === 'cr' ? 'Control Room' : `Rounds done ${n} of ${sh.roundsRequired}.${curRound(sh) ? ' The current round will end.' : ''}${clLeft ? ' ' + clLeft + ' closing checklist items not checked.' : ''}`, 'end-shift-ok', 'End shift', `<div class="field"><label for="esHo">Handover items for the next shift (one per line, optional)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> Equipment handed over complete</label>' : ''}`) },
   'end-shift-ok': () => endShift(),
   install: () => installApp(),
+  menu: () => menuOpen(),
+  'push-on': () => { closeSheet(); pushEnable() },
+  'dv-type': b => { S.dv = { ...(S.dv || {}), type: b.dataset.v, plate: $('#dvPlate')?.value || '', guest: $('#dvGuest')?.value || '' }; render() },
+  'dv-send': () => dvSend(),
   'test-tg': () => { LS.set('lp_test', testOn() ? '0' : '1'); render() },
   'wipe-go': () => wipeTest(),
   'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => incCat(b.dataset.v), 'fcat-back': () => { $('#catStep').hidden = false; $('#formStep').hidden = true },
