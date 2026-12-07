@@ -190,7 +190,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '51';
+const APP_V = '52';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -259,6 +259,16 @@ const rer = () => { if (!S.sheetOpen && !(S.view === 'chat' && $('#chatList'))) 
 
 /* ================= render ================= */
 function render() {
+  const sx = [...document.querySelectorAll('.subtabs')].map(e => e.scrollLeft);
+  _render();
+  document.querySelectorAll('.subtabs').forEach((e, i) => {
+    if (sx[i] != null) e.scrollLeft = sx[i];
+    const on = e.querySelector('.on'); if (!on) return;
+    const a = on.getBoundingClientRect(), b = e.getBoundingClientRect();
+    if (a.left < b.left || a.right > b.right) on.scrollIntoView({ block: 'nearest', inline: 'center' });
+  });
+}
+function _render() {
   const root = $('#root');
   if (S.mode === 'loading' || S.mode === 'checking') { root.innerHTML = loginShell(`<span class="mute">Loading…</span>`); return }
   if (S.mode === 'login') { root.innerHTML = S.adminForm ? vAdminLogin() : vLogin(); return }
