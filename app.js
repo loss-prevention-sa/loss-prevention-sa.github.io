@@ -206,7 +206,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '71';
+const APP_V = '72';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -1421,7 +1421,9 @@ const A = {
   'adm-open': () => { S.adminForm = true; S.loginMsg = ''; render() },
   'adm-close': () => { S.adminForm = false; S.loginMsg = ''; render() },
   'adm-login': () => adminLogin(),
-  'logout-ask': () => confirmSheet('Sign out?', S.isAdmin ? 'You’ll need your ID and password to sign back in.' : 'After signing out you’ll need a new code from the admin to sign back in.', 'logout', 'Sign out'),
+  'logout-ask': () => confirmSheet('Sign out?', S.isAdmin ? 'You’ll need your ID and password to sign back in.' : 'After signing out you’ll need a new code from the admin to sign back in.', 'logout', 'Sign out', `<div class="row" style="gap:12px;font-size:13px"><a href="privacy.html" target="_blank" class="mute">Privacy policy</a><button class="chip" data-act="del-req" style="font-size:12px">Request account deletion</button></div>`),
+  'del-req': () => confirmSheet('Account deletion request', 'We’ll send your request to management to delete your account and personal data. Official reports already sent stay with management.', 'del-go', 'Send request'),
+  'del-go': async () => { closeSheet(); try { await pushPost('/notify', { to: 'admins', title: 'Account deletion request', body: S.me + ' requested account deletion' }); await addDoc(collection(db, 'chat'), { ch: 'all', kind: 'text', text: 'Account deletion request – ' + S.me, photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() }); toast('Your request was sent to management') } catch (e) { toast('Couldn’t send') } },
   logout: async () => { if (S.sheetOpen) { $('#sheet').hidden = true; S.sheetOpen = false } clearData(); S.adminForm = false; await signOut(auth); S.view = 'shift' },
   seed: () => W(() => setDoc(doc(db, 'config', 'main'), { ...DEFAULT_CFG, updatedAt: Date.now() }), 'Settings ready'),
   ptype: b => { if (!canStart(b.dataset.v)) { toast('Not this shift’s time · you can start 1 hour before'); return } S.pickType = b.dataset.v; render() },
@@ -1565,8 +1567,11 @@ async function installApp() {
   <span class="mute">Then open the app from its Home Screen icon and sign in there.</span><div class="install-arrow">⬇</div>`);
   else openSheet(`${head2('Install the app')}<div class="card" style="gap:12px;font-size:17px"><span>1. Tap the browser menu ⋮ at the top</span><span>2. Choose <b>“Install app”</b> or <b>“Add to Home Screen”</b></span></div>`);
 }
-const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-const pushOn = () => LS.get('lp_push') === '1' && window.Notification && Notification.permission === 'granted';
+const IN_APP = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const capPlug = n => IN_APP && !!(window.Capacitor.isPluginAvailable ? window.Capacitor.isPluginAvailable(n) : window.Capacitor.Plugins?.[n]);
+const mCall = (m, o = {}) => window.Capacitor.nativePromise ? window.Capacitor.nativePromise('FirebaseMessaging', m, o) : window.Capacitor.Plugins.FirebaseMessaging[m](o);
+const isStandalone = () => IN_APP || window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const pushOn = () => IN_APP ? (LS.get('lp_push') === '1' && !!LS.get('lp_fcm')) : (LS.get('lp_push') === '1' && window.Notification && Notification.permission === 'granted');
 const pushPost = (path, b) => fetch(PUSH + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-lp': PT }, body: JSON.stringify(b) }).then(r => r.json()).catch(() => null);
 const b64ToU8 = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)) };
 async function getSub() { const reg = await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; return reg.pushManager.getSubscription() }
@@ -1580,10 +1585,20 @@ function pushSched(sh) {
   return out;
 }
 async function pushSync(test) {
+  if (IN_APP) { if (!pushOn()) return; try { const sh = myShift(); await pushPost('/sub', { fcm: LS.get('lp_fcm'), uid: S.user?.uid, name: S.me, admin: !!S.isAdmin, ch: sh ? (sh.between ? 'between' : sh.type) : null, sched: pushSched(sh), test }) } catch (e) { } return }
   if (!pushOn() || !('serviceWorker' in navigator)) return;
   try { const sub = await getSub(); if (!sub) return; const sh = myShift(); await pushPost('/sub', { sub: sub.toJSON(), uid: S.user?.uid, name: S.me, admin: !!S.isAdmin, ch: sh ? (sh.between ? 'between' : sh.type) : null, sched: pushSched(sh), test }) } catch (e) { }
 }
 async function pushEnable() {
+  if (IN_APP) {
+    if (!capPlug('FirebaseMessaging')) { toast('Notifications aren’t available in this version'); return }
+    try {
+      const p = await mCall('requestPermissions'); if (p?.receive !== 'granted') { toast('Allow notifications in Settings'); return }
+      const r = await mCall('getToken'); if (!r?.token) { toast('Couldn’t enable notifications'); return }
+      LS.set('lp_fcm', r.token); LS.set('lp_push', '1'); await pushSync('Notifications enabled ✅'); toast('Notifications enabled'); render();
+    } catch (e) { console.error(e); toast('Couldn’t enable notifications') }
+    return;
+  }
   if (isIOS && !isStandalone()) { openSheet(`${head2('Enable notifications')}<span>To get notifications on iPhone, add the site to your Home Screen first:</span><div class="card" style="gap:8px"><span>1. Tap the Share button in Safari</span><span>2. Choose “Add to Home Screen”</span><span>3. Open the app from the Home Screen</span><span>4. Tap “Enable notifications” again</span></div><button class="btn" data-act="close">OK</button>`); return }
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) { toast('This device doesn’t support notifications'); return }
   try {

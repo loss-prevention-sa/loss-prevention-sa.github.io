@@ -206,7 +206,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '71';
+const APP_V = '72';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -1421,7 +1421,9 @@ const A = {
   'adm-open': () => { S.adminForm = true; S.loginMsg = ''; render() },
   'adm-close': () => { S.adminForm = false; S.loginMsg = ''; render() },
   'adm-login': () => adminLogin(),
-  'logout-ask': () => confirmSheet('تسجيل خروج؟', S.isAdmin ? 'تحتاج رقمك الوظيفي والرقم السري عشان ترجع تدخل.' : 'بعد الخروج تحتاج رمز جديد من المسؤول عشان ترجع تدخل.', 'logout', 'خروج'),
+  'logout-ask': () => confirmSheet('تسجيل خروج؟', S.isAdmin ? 'تحتاج رقمك الوظيفي والرقم السري عشان ترجع تدخل.' : 'بعد الخروج تحتاج رمز جديد من المسؤول عشان ترجع تدخل.', 'logout', 'خروج', `<div class="row" style="gap:12px;font-size:13px"><a href="privacy.html" target="_blank" class="mute">سياسة الخصوصية</a><button class="chip" data-act="del-req" style="font-size:12px">طلب حذف حسابي</button></div>`),
+  'del-req': () => confirmSheet('طلب حذف الحساب', 'بنرسل طلبك للإدارة، ويحذفون حسابك وبياناتك الشخصية. التقارير الرسمية اللي انرسلت تبقى عند الإدارة.', 'del-go', 'أرسل الطلب'),
+  'del-go': async () => { closeSheet(); try { await pushPost('/notify', { to: 'admins', title: 'طلب حذف حساب', body: S.me + ' طلب حذف حسابه من التطبيق' }); await addDoc(collection(db, 'chat'), { ch: 'all', kind: 'text', text: 'Account deletion request – ' + S.me, photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() }); toast('تم إرسال طلبك للإدارة') } catch (e) { toast('تعذر الإرسال') } },
   logout: async () => { if (S.sheetOpen) { $('#sheet').hidden = true; S.sheetOpen = false } clearData(); S.adminForm = false; await signOut(auth); S.view = 'shift' },
   seed: () => W(() => setDoc(doc(db, 'config', 'main'), { ...DEFAULT_CFG, updatedAt: Date.now() }), 'تم تجهيز الإعدادات'),
   ptype: b => { if (!canStart(b.dataset.v)) { toast('مو وقت هالشفت · تقدر تبدأه قبل وقته بساعة'); return } S.pickType = b.dataset.v; render() },
@@ -1565,8 +1567,11 @@ async function installApp() {
   <span class="mute">بعدها افتح التطبيق من أيقونته في الشاشة الرئيسية وسجل دخول من هناك.</span><div class="install-arrow">⬇</div>`);
   else openSheet(`${head2('تثبيت التطبيق')}<div class="card" style="gap:12px;font-size:17px"><span>1. اضغط قائمة المتصفح ⋮ فوق</span><span>2. اختر <b>«تثبيت التطبيق»</b> أو <b>«إضافة إلى الشاشة الرئيسية»</b></span></div>`);
 }
-const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-const pushOn = () => LS.get('lp_push') === '1' && window.Notification && Notification.permission === 'granted';
+const IN_APP = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const capPlug = n => IN_APP && !!(window.Capacitor.isPluginAvailable ? window.Capacitor.isPluginAvailable(n) : window.Capacitor.Plugins?.[n]);
+const mCall = (m, o = {}) => window.Capacitor.nativePromise ? window.Capacitor.nativePromise('FirebaseMessaging', m, o) : window.Capacitor.Plugins.FirebaseMessaging[m](o);
+const isStandalone = () => IN_APP || window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const pushOn = () => IN_APP ? (LS.get('lp_push') === '1' && !!LS.get('lp_fcm')) : (LS.get('lp_push') === '1' && window.Notification && Notification.permission === 'granted');
 const pushPost = (path, b) => fetch(PUSH + path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-lp': PT }, body: JSON.stringify(b) }).then(r => r.json()).catch(() => null);
 const b64ToU8 = s => { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), c => c.charCodeAt(0)) };
 async function getSub() { const reg = await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; return reg.pushManager.getSubscription() }
@@ -1580,10 +1585,20 @@ function pushSched(sh) {
   return out;
 }
 async function pushSync(test) {
+  if (IN_APP) { if (!pushOn()) return; try { const sh = myShift(); await pushPost('/sub', { fcm: LS.get('lp_fcm'), uid: S.user?.uid, name: S.me, admin: !!S.isAdmin, ch: sh ? (sh.between ? 'between' : sh.type) : null, sched: pushSched(sh), test }) } catch (e) { } return }
   if (!pushOn() || !('serviceWorker' in navigator)) return;
   try { const sub = await getSub(); if (!sub) return; const sh = myShift(); await pushPost('/sub', { sub: sub.toJSON(), uid: S.user?.uid, name: S.me, admin: !!S.isAdmin, ch: sh ? (sh.between ? 'between' : sh.type) : null, sched: pushSched(sh), test }) } catch (e) { }
 }
 async function pushEnable() {
+  if (IN_APP) {
+    if (!capPlug('FirebaseMessaging')) { toast('الإشعارات مو متاحة في هالنسخة'); return }
+    try {
+      const p = await mCall('requestPermissions'); if (p?.receive !== 'granted') { toast('لازم تسمح بالإشعارات من الإعدادات'); return }
+      const r = await mCall('getToken'); if (!r?.token) { toast('تعذر تفعيل الإشعارات'); return }
+      LS.set('lp_fcm', r.token); LS.set('lp_push', '1'); await pushSync('تم تفعيل الإشعارات ✅'); toast('تم تفعيل الإشعارات'); render();
+    } catch (e) { console.error(e); toast('تعذر تفعيل الإشعارات') }
+    return;
+  }
   if (isIOS && !isStandalone()) { openSheet(`${head2('تفعيل الإشعارات')}<span>عشان توصلك الإشعارات على الآيفون، لازم تضيف الموقع للشاشة الرئيسية أول:</span><div class="card" style="gap:8px"><span>1. اضغط زر المشاركة تحت في Safari</span><span>2. اختر «إضافة إلى الشاشة الرئيسية»</span><span>3. افتح التطبيق من الشاشة الرئيسية</span><span>4. اضغط «تفعيل الإشعارات» مرة ثانية</span></div><button class="btn" data-act="close">تمام</button>`); return }
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !window.Notification) { toast('هذا الجهاز ما يدعم الإشعارات'); return }
   try {
