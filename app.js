@@ -30,7 +30,7 @@ function shiftWin(type, now = Date.now()) {
   for (const off of [-1, 0, 1]) { const d = new Date(now); d.setHours(0, a, 0, 0); d.setDate(d.getDate() + off); const st = d.getTime(); if (now >= st - EARLY_START && now < st + dur) return { st, en: st + dur } }
   return null;
 }
-const canStart = type => S.isAdmin || !!shiftWin(type) || !S.cfg?.shiftTypes?.[type]?.hours;
+const canStart = type => testOn() || !!shiftWin(type) || !S.cfg?.shiftTypes?.[type]?.hours;
 const guessType = () => { try { if (S.cfg) { const ok = TYPES.filter(k => shiftWin(k)); if (ok.length) return ok.sort((x, y) => shiftWin(y).st - shiftWin(x).st)[0] } } catch (e) { } const h = new Date().getHours(); return h >= 8 && h < 16 ? 'am' : h >= 16 ? 'pm' : 'night' };
 const norm = s => String(s || '').trim().toLowerCase();
 const lines = v => v.split('\n').map(x => x.trim()).filter(Boolean);
@@ -208,7 +208,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '81';
+const APP_V = '82';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -237,7 +237,7 @@ function onUser(u) {
     }, () => { S.mode = 'login'; render() }));
     unsubs.push(onSnapshot(doc(db, 'requests', u.uid), s => {
       S.req = s.exists() ? s.data() : null;
-      if (S.mode === 'login') { if (S.req?.status === 'rejected') { S.loginBusy = false; S.loginMsg = 'Wrong employee ID or code. Ask for a new code and try again.' } render() }
+      if (S.mode === 'login') { if (S.req?.status === 'rejected' && !S.adminForm) { S.loginBusy = false; S.loginMsg = 'Wrong employee ID or code. Ask for a new code and try again.' } render() }
     }, () => { }));
     render();
   } else {
@@ -397,7 +397,7 @@ function vShift() {
 }
 function vStart() {
   const T = S.cfg.shiftTypes || {};
-  if (!S.isAdmin && !canStart(S.pickType)) S.pickType = guessType();
+  if (!canStart(S.pickType)) S.pickType = guessType();
   const t = T[S.pickType] || {};
   const np = zonesFor(S.pickType).reduce((a, z) => a + (z.points || []).length, 0);
   const night = zonesFor('night').filter(z => z.kind === 'night').map(z => z.name);
