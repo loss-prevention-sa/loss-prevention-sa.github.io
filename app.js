@@ -208,7 +208,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '80';
+const APP_V = '81';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -859,8 +859,7 @@ function vCR(sh) {
   const cr = sh.cr || {}; const lb = cr.lobby || {}; const H = openHandovers();
   return `<div class="wrap"><div class="hero">${shiftHead(sh)}<b style="font-size:22px">Control Room</b></div>
   ${H.length ? `<button class="item" data-act="ho-list"><span class="tx"><b>Open handover items</b><span class="mute">Tap to view</span></span><span class="pill bad">${H.length}</span></button>` : ''}
-  <span class="lbl">Shift status</span>
-  <div class="chips"><button class="chip ${(cr.code || 'none') === 'none' ? 'on' : ''}" data-act="crcode" data-v="none">None</button><button class="chip y ${cr.code === 'yellow' ? 'on' : ''}" data-act="crcode" data-v="yellow">Code Yellow</button><button class="chip r ${cr.code === 'red' ? 'on' : ''}" data-act="crcode" data-v="red">Code Red</button></div>
+  <button class="btn" style="background:#A32D2D;border-color:#A32D2D" data-act="codes">🚨 Emergency Codes</button>
   <span class="lbl">CCTV & alarms log</span>
   <div class="card" style="gap:8px">${(cr.log || []).length ? cr.log.map(l => `<div class="row" style="flex-wrap:nowrap;align-items:flex-start"><span class="mute" style="flex:none;width:64px">${tm(l.at)}</span><span style="flex:1">${esc(l.text)}</span></div>`).join('') : '<span class="mute">None</span>'}
    <div class="field"><label for="crText">Add</label><textarea id="crText" placeholder="Example: Reviewed Spiaggia cameras regarding fridge no. 5"></textarea></div><button class="btn2" data-act="crlog">+ Add to log</button></div>
