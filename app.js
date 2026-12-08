@@ -208,7 +208,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '76';
+const APP_V = '77';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -426,10 +426,11 @@ const hoCard = h => `<div class="card" style="gap:8px"><b style="font-size:15px"
 
 const EARLY = 15 * 60000;
 const chgBtn = sh => (!sh.endAt && Date.now() - sh.startAt < 3600000) ? `<button class="btn2" style="border:0;background:none;color:var(--goldInk);min-height:40px" data-act="sh-chg">Picked the wrong shift? Change it</button>` : '';
-function shChgOpen() { const sh = myShift(); if (!sh) return; const T = S.cfg.shiftTypes || {}; openSheet(`${head2('Change shift')}<span class="mute">Pick the right shift. Everything you logged moves with you.</span>${TYPES.filter(k => k !== sh.type || sh.between).map(k => `<button class="btn2" data-act="sh-chg-go" data-v="${k}" style="justify-content:space-between"><b>${esc(T[k]?.name || k)}</b><span class="mute" dir="ltr">${esc(T[k]?.hours || '')}</span></button>`).join('')}`) }
+function shChgOpen() { const sh = myShift(); if (!sh) return; const T = S.cfg.shiftTypes || {}; openSheet(`${head2('Change shift')}<span class="mute">Pick the right shift. Everything you logged moves with you.</span>${(L => L.length ? L : ['__none']).call(0, TYPES.filter(k => (k !== sh.type || sh.between) && canStart(k))).map(k => k === '__none' ? '<div class="note">No other shift is open right now</div>' : `<button class="btn2" data-act="sh-chg-go" data-v="${k}" style="justify-content:space-between"><b>${esc(T[k]?.name || k)}</b><span class="mute" dir="ltr">${esc(T[k]?.hours || '')}</span></button>`).join('')}`) }
 async function shChgGo(type) {
   const sh = myShift(); const t = S.cfg.shiftTypes?.[type]; if (!sh || !t) return;
   if (Date.now() - sh.startAt > 3600000) { closeSheet(); toast('You can change the shift only in the first hour'); return }
+  if (!canStart(type)) { closeSheet(); toast('Not this shift’s time · pick the right shift'); return }
   const date = shiftDate(type, sh.startAt); const other = S.shifts.find(x => x.id !== sh.id && x.type === type && x.date === date && !!x.test === !!sh.test && x.eqTaker && !isStale(x));
   const d = { type, typeLabel: t.name, hours: t.hours, date, between: false, roundsRequired: sh.role === 'cr' ? 0 : t.rounds, minutes: t.minutes, zones: sh.role === 'cr' ? [] : zonesFor(type).map(z => ({ id: z.id, name: z.name, kind: z.kind, points: z.points })), eqTaker: !other };
   if (sh.role === 'patrol') { d.closingList = S.cfg.closing || CLOSING }
