@@ -1,0 +1,108 @@
+workflows:
+  lp-ios-release:
+    name: LOSS PREVENTION iOS
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    integrations:
+      app_store_connect: Rawa
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: sa.lossprevention.app
+      node: 20
+      xcode: 26.6
+      cocoapods: default
+    scripts:
+      - name: Install packages
+        script: |
+
+          if [ -f capacitor_config.json ]; then mv -f capacitor_config.json capacitor.config.json; fi
+          mkdir -p www
+          cp offline.html www/index.html
+          cp offline.html www/offline.html
+          npm install
+      - name: Create iOS project
+        script: |
+
+          npx cap add ios || echo "pods will be installed in Sync"
+          test -f ios/App/Podfile
+          sed -i '' "s/platform :ios, '[0-9.]*'/platform :ios, '15.0'/" ios/App/Podfile
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g' ios/App/App.xcodeproj/project.pbxproj
+      - name: Icon, splash and settings
+        script: |
+          set -e
+
+          A=ios/App/App
+          ICON=$A/Assets.xcassets/AppIcon.appiconset
+          rm -f "$ICON"/*.png
+          cp icon-1024.png "$ICON/AppIcon-1024.png"
+          cat > "$ICON/Contents.json" <<'J'
+          {"images":[{"filename":"AppIcon-1024.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}
+          J
+          SP=$A/Assets.xcassets/Splash.imageset
+          rm -f "$SP"/*.png
+          cp splash-2732.png "$SP/splash-1.png"; cp splash-2732.png "$SP/splash-2.png"; cp splash-2732.png "$SP/splash-3.png"
+          cat > "$SP/Contents.json" <<'J'
+          {"images":[{"idiom":"universal","filename":"splash-1.png","scale":"1x"},{"idiom":"universal","filename":"splash-2.png","scale":"2x"},{"idiom":"universal","filename":"splash-3.png","scale":"3x"}],"info":{"author":"xcode","version":1}}
+          J
+          P=$A/Info.plist
+          plutil -replace CFBundleDisplayName -string "LOSS PREVENTION" "$P"
+          plutil -replace CFBundleDevelopmentRegion -string "en" "$P"
+          plutil -replace ITSAppUsesNonExemptEncryption -bool NO "$P"
+          plutil -replace NSCameraUsageDescription -string "LOSS PREVENTION uses the camera so you can attach photos to patrol notes, incidents and reports." "$P"
+          plutil -replace NSPhotoLibraryUsageDescription -string "LOSS PREVENTION uses your photos so you can attach pictures to patrol notes, incidents and reports." "$P"
+          plutil -replace UIStatusBarStyle -string "UIStatusBarStyleDarkContent" "$P"
+          plutil -replace UIViewControllerBasedStatusBarAppearance -bool NO "$P"
+          plutil -replace UISupportedInterfaceOrientations -json '["UIInterfaceOrientationPortrait"]' "$P"
+          plutil -remove "UISupportedInterfaceOrientations~ipad" "$P" || true
+          plutil -replace UIRequiresFullScreen -bool YES "$P"
+          plutil -replace UIBackgroundModes -json '["remote-notification"]' "$P"
+          sed -i '' 's/TARGETED_DEVICE_FAMILY = "1,2";/TARGETED_DEVICE_FAMILY = 1;/g' ios/App/App.xcodeproj/project.pbxproj
+          plutil -lint "$P"
+      - name: Firebase and push
+        script: |
+          set -e
+
+          cp GoogleService-Info.plist ios/App/App/GoogleService-Info.plist
+          cat > ios/App/App/App.entitlements <<'J'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>aps-environment</key><string>production</string></dict></plist>
+          J
+          ruby <<'R'
+          require 'xcodeproj'
+          pr = Xcodeproj::Project.open('ios/App/App.xcodeproj')
+          t = pr.targets.find { |x| x.name == 'App' }
+          g = pr.main_group.find_subpath('App', false)
+          unless g.files.any? { |f| f.path == 'GoogleService-Info.plist' }
+            t.resources_build_phase.add_file_reference(g.new_file('GoogleService-Info.plist'))
+          end
+          t.build_configurations.each { |c| c.build_settings['CODE_SIGN_ENTITLEMENTS'] = 'App/App.entitlements' }
+          pr.save
+          d = 'ios/App/App/AppDelegate.swift'
+          ad = File.read(d)
+          unless ad.include?('capacitorDidRegisterForRemoteNotifications')
+            add = "\n    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {\n        NotificationCenter.default.post(name: .capacitorDidRegisterForRemoteNotifications, object: deviceToken)\n    }\n\n    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {\n        NotificationCenter.default.post(name: .capacitorDidFailToRegisterForRemoteNotifications, object: error)\n    }\n"
+            ad.insert(ad.rindex('}'), add)
+            File.write(d, ad)
+          end
+          R
+          rm -rf ios/App/Podfile.lock ios/App/Pods
+      - name: Sync
+        script: npx cap sync ios
+      - name: Signing
+        script: xcode-project use-profiles
+      - name: Version
+        script: |
+          cd ios/App
+          agvtool new-marketing-version 1.0
+          agvtool new-version -all $BUILD_NUMBER
+      - name: Build
+        script: xcode-project build-ipa --workspace "ios/App/App.xcworkspace" --scheme "App"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

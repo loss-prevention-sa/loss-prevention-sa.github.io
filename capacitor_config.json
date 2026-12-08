@@ -1,0 +1,18 @@
+{
+  "appId": "sa.lossprevention.app",
+  "appName": "LOSS PREVENTION",
+  "webDir": "www",
+  "backgroundColor": "#F2EDE4",
+  "appendUserAgent": "LPApp",
+  "server": {
+    "url": "https://loss-prevention-sa.github.io/",
+    "errorPath": "offline.html"
+  },
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#F2EDE4"
+  },
+  "plugins": {
+    "FirebaseMessaging": { "presentationOptions": ["badge", "sound", "alert"] }
+  }
+}
