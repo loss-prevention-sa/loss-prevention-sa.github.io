@@ -130,7 +130,9 @@ const OLD_NIGHT = ['rest', 'spa', 'loading'];
 const zonesFor = type => (S.cfg?.zones || []).filter(z => !OLD_NIGHT.includes(z.id) && (z.kind !== 'night' || type === 'night'));
 const clItems = sh => (sh.closingList || []).flatMap(a => a.items.map(i => ({ ...i, area: a.name, aid: a.id })));
 const clAreaDone = (sh, a) => a.items.filter(i => sh.closing?.[i.id]).length;
-const testOn = () => !!S.isAdmin && LS.get('lp_test') === '1';
+const testOn = () => !!S.review || (!!S.isAdmin && LS.get('lp_test') === '1');
+const addChat = m => addDoc(collection(db, 'chat'), testOn() ? { ...m, test: true } : m);
+const chatFilt = () => { S.chat = (S.chatAll || []).filter(m => !!m.test === testOn()) };
 const testIds = () => new Set(S.shifts.filter(x => x.test).map(x => x.id));
 const openHandovers = () => { const T = testIds(), on = testOn(); return S.handovers.filter(h => h.status === 'open' && T.has(h.shiftId) === on) };
 
@@ -206,7 +208,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '72';
+const APP_V = '73';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -224,7 +226,7 @@ async function boot() {
 }
 
 function onUser(u) {
-  clearSubs(); S.user = u; S.isAdmin = false; S.isSuper = false; S.canAdmins = false; S.isMgr = false; S.role = ''; S.member = null; S.cfgReady = false;
+  clearSubs(); S.user = u; S.isAdmin = false; S.review = false; S.isSuper = false; S.canAdmins = false; S.isMgr = false; S.role = ''; S.member = null; S.cfgReady = false;
   if (!u) { S.mode = 'login'; render(); return }
   if (u.isAnonymous) {
     S.mode = 'login';
@@ -243,7 +245,7 @@ function onUser(u) {
     (async () => {
       let ok = norm(u.email) === 'baselbadawood17@gmail.com' && u.emailVerified, name = u.displayName || u.email, role = 'owner';
       try { const a = await getDoc(doc(db, 'admins', u.uid)); if (a.exists()) { ok = true; name = a.data().name || name; role = a.data().role || 'owner'; S.canAdmins = !!a.data().canAdmins } } catch (e) { }
-      if (!ok) { S.mode = 'notadmin'; render(); return }
+      if (!ok) { try { const rv = await getDoc(doc(db, 'members', u.uid)); if (rv.exists() && rv.data().active && rv.data().review) { S.review = true; S.me = rv.data().name || 'App Review'; S.mode = 'app'; startData(); return } } catch (e) { } S.mode = 'notadmin'; render(); return }
       S.isAdmin = true; S.role = role; S.isSuper = role === 'owner' || !!S.canAdmins; S.isMgr = role === 'owner' || role === 'management'; S.me = name; S.mode = 'app'; setTimeout(() => pushSync(), 4000);
       if (role === 'management') { S.view = ['sup', 'code'].includes(S.view) ? S.view : 'sup'; if (!['assign', 'mgmt', 'issues', 'board', 'report', 'arch', 'perf', 'staff', 'settings'].includes(S.sup)) S.sup = 'mgmt' }
       startData();
@@ -260,7 +262,7 @@ function startData() {
   sub(query(collection(db, 'incidents'), orderBy('at', 'desc'), limit(600)), s => { const A = s.docs.map(d => ({ ...d.data(), id: d.id })); S.risks = A.filter(i => i.cat === 'risk'); S.incidents = A.filter(i => i.cat !== 'risk'); rer() });
   sub(query(collection(db, 'tasks'), orderBy('startAt', 'desc'), limit(300)), s => { S.tasks = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
   sub(query(collection(db, 'handovers'), orderBy('at', 'desc'), limit(300)), s => { S.handovers = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
-  sub(query(collection(db, 'chat'), orderBy('at', 'desc'), limit(400)), s => { S.chat = s.docs.map(d => ({ ...d.data(), id: d.id })).reverse(); chatUpdate() });
+  sub(query(collection(db, 'chat'), orderBy('at', 'desc'), limit(400)), s => { S.chatAll = s.docs.map(d => ({ ...d.data(), id: d.id })).reverse(); chatFilt(); chatUpdate() });
   if (S.isMgr) {
     sub(collection(db, 'members'), s => { S.members = s.docs.map(d => ({ ...d.data(), id: d.id })); rer() });
     sub(collection(db, 'employees'), s => { S.employees = s.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => (a.name || '').localeCompare(b.name || '')); rer() });
@@ -563,7 +565,7 @@ function clPost(sh, id, rec) {
   const iss = a.items.filter(i => cl[i.id] && !cl[i.id].ok).map(i => ({ t: i.en || i.name, n: cl[i.id].note, ph: cl[i.id].photo }));
   const ch = sh.between ? 'am' : sh.type; const nm = a.name.split('·').pop().trim();
   const text = ('Closing check – ' + nm + ': ' + (iss.length ? iss.map(x => x.t + ' – ' + x.n).join('; ') : 'all OK')).slice(0, 1000);
-  addDoc(collection(db, 'chat'), { ch, kind: 'closing', area: nm, ok: !iss.length, issues: iss.map(x => ({ t: x.t, n: x.n })), photo: (iss.find(x => x.ph) || {}).ph || null, text, by: S.me, uid: S.user.uid, role: '', at: Date.now() }).catch(e => console.error(e));
+  addChat({ ch, kind: 'closing', area: nm, ok: !iss.length, issues: iss.map(x => ({ t: x.t, n: x.n })), photo: (iss.find(x => x.ph) || {}).ph || null, text, by: S.me, uid: S.user.uid, role: '', at: Date.now() }).catch(e => console.error(e));
 }
 async function clOk(id) {
   const sh = myShift(); if (!sh) return; if (S.ck?.cl) S.ck = null;
@@ -670,7 +672,7 @@ async function riskSave() {
   closeSheet();
   try {
     const ref = doc(collection(db, 'incidents')); await W(() => setDoc(ref, d), 'Risk reported and sent to chat');
-    await W(() => addDoc(collection(db, 'chat'), { ch, kind: 'risk', riskId: ref.id, title: d.title, desc: d.desc, location, level: d.level, likely: d.likely, action: d.action, photo: d.photos[0] || null, text: ('Risk: ' + d.title).slice(0, 1000), by: S.me, uid: S.user.uid, role: '', at }));
+    await W(() => addChat({ ch, kind: 'risk', riskId: ref.id, title: d.title, desc: d.desc, location, level: d.level, likely: d.likely, action: d.action, photo: d.photos[0] || null, text: ('Risk: ' + d.title).slice(0, 1000), by: S.me, uid: S.user.uid, role: '', at }));
     notify('ch:' + ch, '⚠️ Risk · ' + d.level, d.title + ' – ' + location + ' (' + S.me + ')');
     if (d.level === 'High' || d.level === 'Critical') notify('admins', '⚠️ ' + d.level + ' risk', d.title + ' – ' + location);
   } catch (e) { }
@@ -679,7 +681,7 @@ async function riskStatus(id, st) {
   const r = (S.risks || []).find(x => x.id === id); if (!r || !S.isAdmin || (r.status || 'Open') === st) return;
   try {
     await W(() => updateDoc(doc(db, 'incidents', id), { status: st, statusBy: S.me, statusAt: Date.now() }), 'Status updated');
-    if (st !== 'Open') await W(() => addDoc(collection(db, 'chat'), { ch: r.ch || r.type || 'all', kind: 'risk-up', riskId: id, title: r.title, status: st, text: ('Risk ' + st + ': ' + r.title).slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() }));
+    if (st !== 'Open') await W(() => addChat({ ch: r.ch || r.type || 'all', kind: 'risk-up', riskId: id, title: r.title, status: st, text: ('Risk ' + st + ': ' + r.title).slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() }));
     if (st === 'Resolved') notify('ch:' + (r.ch || r.type), '✓ Risk resolved', r.title);
   } catch (e) { }
 }
@@ -700,7 +702,7 @@ async function lgSend(k) {
   if (!villa) { toast('Enter the villa number'); $('#lgVilla')?.focus(); return }
   const sh = myShift(); const ch = sh ? (sh.between ? 'am' : sh.type) : chatCur();
   const m = { ch, shiftId: sh?.id || null, kind: 'log', lk: k, villa: villa.slice(0, 20), notes: notes.slice(0, 500), text: `${K.name} – Villa ${villa}${notes ? ' – ' + notes : ''}`.slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() };
-  try { await W(() => addDoc(collection(db, 'chat'), m), 'Saved and sent to the shift chat'); notify('ch:' + ch, K.ic + ' ' + K.name, 'Villa ' + villa + (notes ? ' – ' + notes : '') + ' (' + S.me + ')'); S.lg = { k }; render() } catch (e) { }
+  try { await W(() => addChat(m), 'Saved and sent to the shift chat'); notify('ch:' + ch, K.ic + ' ' + K.name, 'Villa ' + villa + (notes ? ' – ' + notes : '') + ' (' + S.me + ')'); S.lg = { k }; render() } catch (e) { }
 }
 const myCh = () => { const sh = myShift(); return { sh, ch: sh ? (sh.between ? 'am' : sh.type) : chatCur() } };
 const CATN = { obs: '📝 Note', task: '✅ Task', maint: '🛠️ Maintenance / Safety', lost: '🔎 Lost & Found', injury: '🔵 Code Blue' };
@@ -714,7 +716,7 @@ function incChat(d, ch) {
     if (d.inj) { const j = d.inj; L.push((j.who === 'guest' ? 'Guest: ' : 'Employee: ') + (j.name || '-') + (j.id ? ' (ID ' + j.id + ')' : '') + (j.dept ? ' – ' + j.dept : '')); if (j.sec) L.push('Security attended: ' + j.sec); if (j.oth) L.push('Others attended: ' + j.oth) }
     if (d.actions) L.push('Action taken: ' + d.actions.split(/\n+/).filter(Boolean).join(', '));
   }
-  addDoc(collection(db, 'chat'), { ch, kind: 'inc', cat: d.cat === 'task' ? 'task' : d.cat, lines: L.map(x => String(x).slice(0, 400)), photos: (d.photos || []).slice(0, 6), photo: (d.photos || [])[0] || null, shiftId: d.shiftId || null, text: (CATN[d.cat] || 'Note') + ': ' + L.join(' | ').slice(0, 900), by: S.me, uid: S.user.uid, role: '', at: Date.now() }).catch(e => console.error(e));
+  addChat({ ch, kind: 'inc', cat: d.cat === 'task' ? 'task' : d.cat, lines: L.map(x => String(x).slice(0, 400)), photos: (d.photos || []).slice(0, 6), photo: (d.photos || [])[0] || null, shiftId: d.shiftId || null, text: (CATN[d.cat] || 'Note') + ': ' + L.join(' | ').slice(0, 900), by: S.me, uid: S.user.uid, role: '', at: Date.now() }).catch(e => console.error(e));
 }
 const CODES = [['White', 'All Clear', '#FFFFFF', '#333'], ['Black', 'Lock Down', '#141414', '#fff'], ['Yellow', 'Fire Alarm', '#F2C94C', '#3A2A05'], ['Red', 'Fire or Smoke', '#C0392B', '#fff'], ['Green', 'Bomb Threat', '#2F7D4E', '#fff'], ['Blue', 'Medical Emergency', '#1F5FAD', '#fff'], ['Grey', 'Death on Property', '#8A8A8A', '#fff'], ['Orange', 'Safety Hazard', '#E67E22', '#fff'], ['Brown', 'Elevator Emergency', '#7B4B2A', '#fff'], ['1', 'Person in Danger', '#F5F1EA', '#141414'], ['13', 'Suspicious Activity', '#F5F1EA', '#141414']];
 function codesSheet() { openSheet(`${head2('📟 Emergency Codes')}<div class="codes" dir="ltr">${CODES.map(([c, m, bg, fg]) => `<div class="code-row"><span class="code-chip" style="background:${bg};color:${fg}">Code ${c}</span><b>${m}</b></div>`).join('')}</div>`) }
@@ -750,7 +752,7 @@ async function dvSend() {
   const v = VT[f.type] || ['🚗', f.type];
   const { sh: dsh, ch: dch } = myCh();
   const m = { ch: dch, shiftId: dsh?.id || null, kind: 'vehicle', vtype: f.type, plate: plate.slice(0, 30), guest: guest.slice(0, 80), text: `Vehicle assigned – ${v[1]} – ${plate} – ${guest}`.slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() };
-  try { await W(() => addDoc(collection(db, 'chat'), m), 'Vehicle logged and sent to chat'); notify('ch:' + dch, v[0] + ' Vehicle assigned', `${v[1]} · ${plate} · ${guest} (${S.me})`); S.dv = { type: f.type }; render() } catch (e) { }
+  try { await W(() => addChat(m), 'Vehicle logged and sent to chat'); notify('ch:' + dch, v[0] + ' Vehicle assigned', `${v[1]} · ${plate} · ${guest} (${S.me})`); S.dv = { type: f.type }; render() } catch (e) { }
 }
 function chatMsgs(c) {
   const L = (S.chat || []).filter(m => m.ch === c); if (!L.length) return '<div class="empty">Start chatting with the shift</div>';
@@ -790,7 +792,7 @@ function postsOpen() {
 function drawPosts() {
   const f = S.form; const T = S.cfg.shiftTypes || {};
   const onShift = [...new Set(S.shifts.filter(x => !x.endAt && (x.type === f.ch || (f.ch === 'am' && x.type === 'between'))).map(x => x.staff))];
-  const names = [...new Set([...onShift, ...(S.cfg.staff || [])])].filter(Boolean);
+  const names = S.review ? [S.me] : [...new Set([...onShift, ...(S.cfg.staff || [])])].filter(Boolean);
   const n = Object.keys(f.map).length;
   openSheet(`${head2('Post rotation · ' + esc(T[f.ch]?.label || f.ch))}
   <span class="lbl">1. Choose a name</span>
@@ -805,7 +807,7 @@ async function postsSend() {
   if (!rows.length) { toast('Choose names and posts first'); return }
   const m = { ch: f.ch, kind: 'posts', posts: rows, text: rows.map(r => r.name + ': ' + r.post).join(' | ').slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: S.role === 'management' ? 'Management' : '', at: Date.now() };
   closeSheet();
-  try { await W(() => addDoc(collection(db, 'chat'), m), 'Rotation sent'); notify('ch:' + m.ch, 'New post rotation', rows.map(r => r.name + ': ' + r.post).join(' · ')) } catch (e) { }
+  try { await W(() => addChat(m), 'Rotation sent'); notify('ch:' + m.ch, 'New post rotation', rows.map(r => r.name + ': ' + r.post).join(' · ')) } catch (e) { }
   chatScroll();
 }
 function chatScroll() { const l = $('#chatList'); if (l) l.scrollTop = l.scrollHeight }
@@ -818,7 +820,7 @@ async function chatSend() {
   if (S.chatUploading) { toast('Wait for the photo to upload'); return }
   const m = { ch: chatCur(), text: t.slice(0, 1000), photo: S.chatPhoto || null, by: S.me, uid: S.user.uid, role: S.role === 'management' ? 'Management' : '', at: Date.now() };
   S.chatDraft = ''; S.chatPhoto = null; const inp = $('#chatIn'); if (inp) inp.value = '';
-  try { await W(() => addDoc(collection(db, 'chat'), m)); notify(m.ch === 'all' ? 'all' : 'ch:' + m.ch, m.ch === 'all' ? '📢 Message to all' : 'Chat ' + (S.cfg.shiftTypes?.[m.ch]?.label || m.ch), S.me + ': ' + (t || 'Photo')) } catch (e) { S.chatDraft = t; }
+  try { await W(() => addChat(m)); notify(m.ch === 'all' ? 'all' : 'ch:' + m.ch, m.ch === 'all' ? '📢 Message to all' : 'Chat ' + (S.cfg.shiftTypes?.[m.ch]?.label || m.ch), S.me + ': ' + (t || 'Photo')) } catch (e) { S.chatDraft = t; }
   render(); chatScroll();
 }
 const hasCR = s => s.role === 'cr' || (s.cr && ((s.cr.code && s.cr.code !== 'none') || (s.cr.log || []).length || Object.values(s.cr.lobby || {}).some(v => v !== '' && v != null)));
@@ -948,7 +950,7 @@ function vIssues() {
   <div class="chips"><button class="chip ${f === 'all' ? 'on' : ''}" data-act="issd" data-v="all">All${open.length}</button>${depts.map(d => `<button class="chip ${f === d ? 'on' : ''}" data-act="issd" data-v="${esc(d)}">${esc(d)} ${open.filter(i => (i.dept || 'Other') === d).length}</button>`).join('')}</div>
   <div class="list">${L.length ? L.map(i => { const d = days(i); return `<div class="card" style="gap:8px"><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><b style="font-size:15px">${esc(i.desc)}</b><span class="pill ${d >= 3 ? 'bad' : d >= 1 ? 'warn' : 'ok'}">${d ? 'Open ' + d + ' days' : 'Today'}</span></div><span class="mute" style="font-size:12px">${esc(i.staff)} · ${esc(i.location || '')} · reported to ${esc(i.dept || '—')} · ${pill(i.status)}</span>${(i.notes || []).map(n => `<span class="mute" style="font-size:12px">• ${esc(n.by)}: ${esc(n.text)}</span>`).join('')}<div class="grid3"><button class="btn2" data-act="inc" data-v="${esc(i.id)}">Details</button><button class="btn2" data-act="inc-note" data-v="${esc(i.id)}">Add note</button><button class="btn" style="min-height:46px" data-act="inc-close" data-v="${esc(i.id)}">Close</button></div></div>` }).join('') : '<div class="empty">No open issues</div>'}</div>`;
 }
-const myAssigned = () => S.tasks.filter(t => t.assignedBy && t.status !== 'Completed' && (t.assignedTo === S.me || t.assignedTo === 'ALL'));
+const myAssigned = () => S.review ? [] : S.tasks.filter(t => t.assignedBy && t.status !== 'Completed' && (t.assignedTo === S.me || t.assignedTo === 'ALL'));
 function vAssign() {
   const L = S.tasks.filter(t => t.assignedBy);
   const open = L.filter(t => t.status !== 'Completed'), done = L.filter(t => t.status === 'Completed').slice(0, 30);
@@ -1423,7 +1425,7 @@ const A = {
   'adm-login': () => adminLogin(),
   'logout-ask': () => confirmSheet('Sign out?', S.isAdmin ? 'You’ll need your ID and password to sign back in.' : 'After signing out you’ll need a new code from the admin to sign back in.', 'logout', 'Sign out', `<div class="row" style="gap:12px;font-size:13px"><a href="privacy.html" target="_blank" class="mute">Privacy policy</a><button class="chip" data-act="del-req" style="font-size:12px">Request account deletion</button></div>`),
   'del-req': () => confirmSheet('Account deletion request', 'We’ll send your request to management to delete your account and personal data. Official reports already sent stay with management.', 'del-go', 'Send request'),
-  'del-go': async () => { closeSheet(); try { await pushPost('/notify', { to: 'admins', title: 'Account deletion request', body: S.me + ' requested account deletion' }); await addDoc(collection(db, 'chat'), { ch: 'all', kind: 'text', text: 'Account deletion request – ' + S.me, photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() }); toast('Your request was sent to management') } catch (e) { toast('Couldn’t send') } },
+  'del-go': async () => { closeSheet(); try { await pushPost('/notify', { to: 'admins', title: 'Account deletion request', body: S.me + ' requested account deletion' }); await addChat({ ch: 'all', kind: 'text', text: 'Account deletion request – ' + S.me, photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() }); toast('Your request was sent to management') } catch (e) { toast('Couldn’t send') } },
   logout: async () => { if (S.sheetOpen) { $('#sheet').hidden = true; S.sheetOpen = false } clearData(); S.adminForm = false; await signOut(auth); S.view = 'shift' },
   seed: () => W(() => setDoc(doc(db, 'config', 'main'), { ...DEFAULT_CFG, updatedAt: Date.now() }), 'Settings ready'),
   ptype: b => { if (!canStart(b.dataset.v)) { toast('Not this shift’s time · you can start 1 hour before'); return } S.pickType = b.dataset.v; render() },
@@ -1475,7 +1477,7 @@ const A = {
   'risk-st': b => riskStatus(b.dataset.id, b.dataset.v),
   'risk-pick': b => { S.form[b.dataset.k] = b.dataset.v; b.parentElement.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b)) },
   'risk-loc': b => { const v = b.dataset.v; document.querySelectorAll('#rLocChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#rLocOther').hidden = v !== ''; $('#rLoc').value = v; if (v === '') $('#rLoc').focus() },
-  'test-tg': () => { LS.set('lp_test', testOn() ? '0' : '1'); render() },
+  'test-tg': () => { LS.set('lp_test', testOn() ? '0' : '1'); chatFilt(); render() },
   'wipe-go': () => wipeTest(),
   'new-inc': () => { if (S.cfg) incForm() }, fown: b => { S.form.own = b.dataset.v; document.querySelectorAll('#ownChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#ownNameBox').hidden = b.dataset.v === 'unknown' }, fwho: b => { S.form.who = b.dataset.v; document.querySelectorAll('#whoChips .chip').forEach(x => x.classList.toggle('on', x === b)); $('#empBox').hidden = b.dataset.v !== 'emp' }, fcat: b => incCat(b.dataset.v), 'fcat-back': () => { $('#catStep').hidden = false; $('#formStep').hidden = true },
   fq: b => { const t = $('#fDesc'); t.value = t.value.trim() ? t.value.trim().replace(/[.,]$/, '') + ', ' + b.dataset.v : b.dataset.v },
@@ -1585,6 +1587,7 @@ function pushSched(sh) {
   return out;
 }
 async function pushSync(test) {
+  if (S.review) return;
   if (IN_APP) { if (!pushOn()) return; try { const sh = myShift(); await pushPost('/sub', { fcm: LS.get('lp_fcm'), uid: S.user?.uid, name: S.me, admin: !!S.isAdmin, ch: sh ? (sh.between ? 'between' : sh.type) : null, sched: pushSched(sh), test }) } catch (e) { } return }
   if (!pushOn() || !('serviceWorker' in navigator)) return;
   try { const sub = await getSub(); if (!sub) return; const sh = myShift(); await pushPost('/sub', { sub: sub.toJSON(), uid: S.user?.uid, name: S.me, admin: !!S.isAdmin, ch: sh ? (sh.between ? 'between' : sh.type) : null, sched: pushSched(sh), test }) } catch (e) { }
