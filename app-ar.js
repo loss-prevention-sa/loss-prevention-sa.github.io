@@ -208,7 +208,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '82';
+const APP_V = '83';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -232,7 +232,7 @@ function onUser(u) {
     S.mode = 'login';
     unsubs.push(onSnapshot(doc(db, 'members', u.uid), s => {
       const m = s.exists() ? s.data() : null; S.member = m;
-      if (m && m.active) { if (S.mode !== 'app') { S.me = m.name; S.mode = 'app'; startData(); setTimeout(() => pushSync(), 4000) } }
+      if (m && m.active) { if (S.mode !== 'app') { S.me = m.name; S.mode = 'app'; startData(); setTimeout(() => pushSync(), 4000); setTimeout(pushAsk, 2500) } }
       else { if (S.mode === 'app') { clearData(); S.loginMsg = m ? 'تم إيقاف دخولك من المسؤول.' : '' } S.mode = 'login'; render() }
     }, () => { S.mode = 'login'; render() }));
     unsubs.push(onSnapshot(doc(db, 'requests', u.uid), s => {
@@ -246,7 +246,7 @@ function onUser(u) {
       let ok = norm(u.email) === 'baselbadawood17@gmail.com' && u.emailVerified, name = u.displayName || u.email, role = 'owner';
       try { const a = await getDoc(doc(db, 'admins', u.uid)); if (a.exists()) { ok = true; name = a.data().name || name; role = a.data().role || 'owner'; S.canAdmins = !!a.data().canAdmins } } catch (e) { }
       if (!ok) { try { const rv = await getDoc(doc(db, 'members', u.uid)); if (rv.exists() && rv.data().active && rv.data().review) { S.review = true; S.me = rv.data().name || 'App Review'; S.mode = 'app'; startData(); return } } catch (e) { } S.mode = 'notadmin'; render(); return }
-      S.isAdmin = true; S.role = role; S.isSuper = role === 'owner' || !!S.canAdmins; S.isMgr = role === 'owner' || role === 'management'; S.me = name; S.mode = 'app'; setTimeout(() => pushSync(), 4000);
+      S.isAdmin = true; S.role = role; S.isSuper = role === 'owner' || !!S.canAdmins; S.isMgr = role === 'owner' || role === 'management'; S.me = name; S.mode = 'app'; setTimeout(() => pushSync(), 4000); setTimeout(pushAsk, 2500);
       if (role === 'management') { S.view = ['sup', 'code'].includes(S.view) ? S.view : 'sup'; if (!['assign', 'mgmt', 'issues', 'board', 'report', 'arch', 'perf', 'staff', 'settings'].includes(S.sup)) S.sup = 'mgmt' }
       startData();
     })();
@@ -1618,6 +1618,12 @@ function pushSched(sh) {
   const st = sh.closingList ? clStart(sh) : null;
   if (st) { out.push({ at: st, title: 'تشييك الإغلاق', body: 'بدأ وقت تشييك الإغلاق – عندك ساعة ونص' }); out.push({ at: st + CL_DUR - 15 * 60000, title: 'تشييك الإغلاق', body: 'باقي ربع ساعة على نهاية وقت تشييك الإغلاق' }) }
   return out;
+}
+function pushAsk() {
+  if (S.review || S.mode !== 'app' || pushOn() || S.sheetOpen) return;
+  if (!IN_APP && !('PushManager' in window && window.Notification)) return;
+  const today = new Date().toDateString(); if (LS.get('lp_push_ask') === today) return; LS.set('lp_push_ask', today);
+  openSheet(`<div style="text-align:center;display:flex;flex-direction:column;gap:10px;padding-top:6px"><div style="width:64px;height:64px;border-radius:50%;background:#F6EBD6;margin:0 auto;display:flex;align-items:center;justify-content:center;font-size:30px">🔔</div><h2 style="font-size:19px">فعّل الإشعارات</h2><span class="mute">عشان توصلك الأكواد والمهام ورسائل الشفت حتى لو الجوال مقفول</span><button class="btn" data-act="push-on">تفعيل</button><button class="btn2" data-act="close" style="border:0;background:none;color:var(--goldInk)">لاحقاً</button></div>`);
 }
 async function pushSync(test) {
   if (S.review) return;
