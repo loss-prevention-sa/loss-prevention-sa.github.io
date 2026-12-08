@@ -206,7 +206,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '70';
+const APP_V = '71';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -716,6 +716,8 @@ function incChat(d, ch) {
   }
   addDoc(collection(db, 'chat'), { ch, kind: 'inc', cat: d.cat === 'task' ? 'task' : d.cat, lines: L.map(x => String(x).slice(0, 400)), photos: (d.photos || []).slice(0, 6), photo: (d.photos || [])[0] || null, shiftId: d.shiftId || null, text: (CATN[d.cat] || 'Note') + ': ' + L.join(' | ').slice(0, 900), by: S.me, uid: S.user.uid, role: '', at: Date.now() }).catch(e => console.error(e));
 }
+const CODES = [['White', 'All Clear', '#FFFFFF', '#333'], ['Black', 'Lock Down', '#141414', '#fff'], ['Yellow', 'Fire Alarm', '#F2C94C', '#3A2A05'], ['Red', 'Fire or Smoke', '#C0392B', '#fff'], ['Green', 'Bomb Threat', '#2F7D4E', '#fff'], ['Blue', 'Medical Emergency', '#1F5FAD', '#fff'], ['Grey', 'Death on Property', '#8A8A8A', '#fff'], ['Orange', 'Safety Hazard', '#E67E22', '#fff'], ['Brown', 'Elevator Emergency', '#7B4B2A', '#fff'], ['1', 'Person in Danger', '#F5F1EA', '#141414'], ['13', 'Suspicious Activity', '#F5F1EA', '#141414']];
+function codesSheet() { openSheet(`${head2('📟 Emergency Codes')}<div class="codes" dir="ltr">${CODES.map(([c, m, bg, fg]) => `<div class="code-row"><span class="code-chip" style="background:${bg};color:${fg}">Code ${c}</span><b>${m}</b></div>`).join('')}</div>`) }
 function menuOpen() {
   const it = (act, ic, l, v = '') => `<button class="mitem" data-act="${act}"${v ? ` data-v="${v}"` : ''}><span class="mic">${ic}</span><b>${l}</b></button>`;
   openSheet(`${head2('Menu')}<span class="mute">${esc(S.me)}</span><div class="mlist">
@@ -849,7 +851,7 @@ function vInc() {
   return `<div class="wrap">${AS.length ? `<button class="item" data-act="go" data-v="task"><span class="tx"><b>Tasks from management</b><span class="mute">Tap to view</span></span><span class="pill warn">${AS.length}</span></button>` : ''}
   <div class="row"><h1 style="font-size:20px">Notes & Tasks</h1><button class="btn" style="min-height:44px" data-act="new-inc">+ New</button></div>
   <span class="mute">${sh ? 'Logged in the current shift' : 'Start your shift to see its notes and tasks'}</span>
-  <div class="subtabs">${[['all', 'All'], ['notes', 'Notes'], ['tasks', 'Tasks'], ['ho', 'Handover' + (H.length ? ` <b class="nb">${H.length}</b>` : '')]].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-act="incf" data-v="${k}">${l}</button>`).join('')}<button class="chip" data-act="go" data-v="arch2">Archive</button></div>
+  <div class="subtabs">${[['all', 'All'], ['notes', 'Notes'], ['tasks', 'Tasks'], ['ho', 'Handover' + (H.length ? ` <b class="nb">${H.length}</b>` : '')]].map(([k, l]) => `<button class="chip ${f === k ? 'on' : ''}" data-act="incf" data-v="${k}">${l}</button>`).join('')}<button class="chip" data-act="go" data-v="arch2">Archive</button><button class="chip" data-act="codes">📟 Codes</button></div>
   ${f === 'ho' ? `<span class="mute">Items that need follow-up from previous shifts. Tap “Resolved” when done.</span><button class="btn2" data-act="new-ho">+ Handover item</button>${H.length ? H.map(hoCard).join('') : '<div class="empty">No open handover items</div>'}</div>` :
   `<div class="list">${items.length ? items.map(x => x.h).join('') : '<div class="empty">Nothing logged in this shift yet</div>'}</div></div>`}`;
 }
@@ -1243,7 +1245,7 @@ function incForm() {
   const locs = [...new Set([...INC_LOCS, ...(S.cfg.zones || []).flatMap(z => [z.name, ...(z.points || []).map(p => p.name)])])];
   openSheet(`${head2('New note')}
   <div id="catStep" style="display:flex;flex-direction:column;gap:10px"><span class="lbl">What do you want to log?</span><div class="cat-grid">${INC_CAT.map(([k, l]) => `<button class="cat-tile${k === 'injury' ? ' blue' : ''}" data-act="fcat" data-v="${k}"><span class="ic">${INC_IC[k]}</span><b>${l}</b></button>`).join('')}
-  ${[['dispatch', '🚐', 'Dispatcher · Vehicle assignment'], ['risk', '⚠️', 'Risk Management'], ['safe', '🔐', 'Safety Box'], ['door', '🚪', 'Door Programming']].map(([v, ic, l]) => `<button class="cat-tile" data-act="go" data-v="${v}"><span class="ic">${ic}</span><b>${l}</b></button>`).join('')}</div></div>
+  ${[['codes', '📟', 'Emergency Codes'], ['dispatch', '🚐', 'Dispatcher · Vehicle assignment'], ['risk', '⚠️', 'Risk Management'], ['safe', '🔐', 'Safety Box'], ['door', '🚪', 'Door Programming']].map(([v, ic, l]) => `<button class="cat-tile" data-act="${v === 'codes' ? 'codes' : 'go'}" data-v="${v}"><span class="ic">${ic}</span><b>${l}</b></button>`).join('')}</div></div>
   <div id="formStep" hidden style="display:flex;flex-direction:column;gap:12px">
   <div class="row"><b id="catName" style="font-size:16px"></b><button class="chip" data-act="fcat-back">Change type</button></div>
   <div class="field"><label for="fDesc" id="fDescL">Description</label><textarea id="fDesc" rows="2"></textarea></div>
@@ -1463,6 +1465,7 @@ const A = {
   'push-on': () => { closeSheet(); pushEnable() },
   'dv-type': b => { S.dv = { ...(S.dv || {}), type: b.dataset.v, plate: $('#dvPlate')?.value || '', guest: $('#dvGuest')?.value || '' }; render() },
   'dv-send': () => dvSend(),
+  codes: () => codesSheet(),
   'lg-send': b => lgSend(b.dataset.v),
   'risk-new': () => riskForm(),
   'risk-save': () => riskSave(),
