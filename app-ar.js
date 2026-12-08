@@ -206,7 +206,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '67';
+const APP_V = '68';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -303,7 +303,7 @@ function _render() {
   else if (S.view === 'code' && S.isMgr) body = vCode();
   else if (S.role === 'management') body = vSup();
   else body = vShift();
-  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${testOn() ? '<span class="pill warn">🧪 تجربة</span>' : ''}${S.role === 'management' ? '<span class="pill" style="background:#B8934F;color:#141414">الإدارة</span>' : S.role === 'supervisor' ? '<span class="pill mute">مشرف</span>' : S.isAdmin ? '<span class="pill mute">مسؤول</span>' : ''}<button class="btn2 menu-btn" data-act="menu" aria-label="القائمة">☰</button></div></div></header><main>${body}</main><nav class="tabs" aria-label="الأقسام"><div class="in" id="tabs"></div></nav>`;
+  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${testOn() ? '<span class="pill warn">🧪 تجربة</span>' : ''}${S.role === 'management' ? '<span class="pill" style="background:#B8934F;color:#141414">الإدارة</span>' : S.role === 'supervisor' ? '<span class="pill mute">مشرف</span>' : S.isAdmin ? '<span class="pill mute">مسؤول</span>' : ''}${LANG_BTN()}<button class="btn2" data-act="logout-ask" style="min-height:36px;padding:0 10px;font-size:13px">خروج</button></div></div></header><main>${body}</main><nav class="tabs" aria-label="الأقسام"><div class="in" id="tabs"></div></nav>`;
   renderNav(); hydrate();
 }
 function renderNav() {
@@ -1220,7 +1220,8 @@ function incForm() {
   const sh = myShift(); S.form = { kind: 'inc', cat: 'obs', who: 'guest', own: 'unknown', photos: [], status: 'Open', shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), type: sh?.type || '' };
   const locs = [...new Set([...INC_LOCS, ...(S.cfg.zones || []).flatMap(z => [z.name, ...(z.points || []).map(p => p.name)])])];
   openSheet(`${head2('ملاحظة جديدة')}
-  <div id="catStep" style="display:flex;flex-direction:column;gap:10px"><span class="lbl">وش تبي تسجل؟</span><div class="cat-grid">${INC_CAT.map(([k, l]) => `<button class="cat-tile${k === 'injury' ? ' blue' : ''}" data-act="fcat" data-v="${k}"><span class="ic">${INC_IC[k]}</span><b>${l}</b></button>`).join('')}</div></div>
+  <div id="catStep" style="display:flex;flex-direction:column;gap:10px"><span class="lbl">وش تبي تسجل؟</span><div class="cat-grid">${INC_CAT.map(([k, l]) => `<button class="cat-tile${k === 'injury' ? ' blue' : ''}" data-act="fcat" data-v="${k}"><span class="ic">${INC_IC[k]}</span><b>${l}</b></button>`).join('')}
+  ${[['dispatch', '🚐', 'Dispatcher · تسليم المركبات'], ['risk', '⚠️', 'Risk Management · المخاطر'], ['safe', '🔐', 'Safety Box · صندوق الأمانات'], ['door', '🚪', 'Door Programming · برمجة الأبواب']].map(([v, ic, l]) => `<button class="cat-tile" data-act="go" data-v="${v}"><span class="ic">${ic}</span><b>${l}</b></button>`).join('')}</div></div>
   <div id="formStep" hidden style="display:flex;flex-direction:column;gap:12px">
   <div class="row"><b id="catName" style="font-size:16px"></b><button class="chip" data-act="fcat-back">تغيير النوع</button></div>
   <div class="field"><label for="fDesc" id="fDescL">وصف المشكلة</label><textarea id="fDesc" rows="2"></textarea></div>
