@@ -51,14 +51,49 @@ service cloud.firestore {
       allow read: if canUse();
       allow write: if isMgr();
     }
-    match /shifts/{id} { allow read, write: if canUse(); }
-    match /incidents/{id} { allow read, write: if canUse(); }
-    match /tasks/{id} { allow read, write: if canUse(); }
-    match /handovers/{id} { allow read, write: if canUse(); }
+    function me() { return get(/databases/$(database)/documents/members/$(request.auth.uid)).data; }
+    function isMyName(n) { return isAdmin() || (isStaff() && me().name == n); }
+    function ownShift(id) { return id is string && get(/databases/$(database)/documents/shifts/$(id)).data.staffUid == request.auth.uid; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    match /shifts/{id} {
+      allow read: if canUse();
+      allow create: if isAdmin() || (isStaff()
+        && request.resource.data.staffUid == request.auth.uid
+        && request.resource.data.staff == me().name);
+      allow update: if isAdmin() || (isStaff()
+        && resource.data.staffUid == request.auth.uid
+        && !changed().hasAny(['staffUid', 'staff', 'startAt', 'test'])
+        && (request.resource.data.type == resource.data.type || request.time.toMillis() < resource.data.startAt + 3600000));
+      allow delete: if isMgr();
+    }
+    match /incidents/{id} {
+      allow read: if canUse();
+      allow create: if isAdmin() || (isStaff() && ownShift(request.resource.data.get('shiftId', null)));
+      allow update: if isAdmin() || (isStaff()
+        && !changed().hasAny(['staff', 'uid', 'at', 'cat', 'shiftId', 'date', 'title', 'desc', 'photos', 'location', 'villa', 'test']));
+      allow delete: if isMgr();
+    }
+    match /tasks/{id} {
+      allow read: if canUse();
+      allow create: if isAdmin() || (isStaff() && (ownShift(request.resource.data.get('shiftId', null))
+        || (request.resource.data.get('code', null) != null && request.resource.data.staff == me().name)));
+      allow update: if isAdmin() || (isStaff()
+        && !changed().hasAny(['assignedBy', 'assignedTo', 'type', 'startAt', 'urgent', 'code', 'due', 'test'])
+        && (resource.data.get('staff', '') == me().name || resource.data.get('assignedTo', '') in ['ALL', me().name]));
+      allow delete: if isMgr();
+    }
+    match /handovers/{id} {
+      allow read: if canUse();
+      allow create: if isAdmin() || (isStaff() && ownShift(request.resource.data.get('shiftId', null)));
+      allow update: if canUse() && changed().hasOnly(['status', 'closedBy', 'closedAt']);
+      allow delete: if isMgr();
+    }
     match /chat/{id} {
       allow read: if canUse();
       allow create: if canUse() && request.resource.data.uid == request.auth.uid
-        && request.resource.data.text is string && request.resource.data.text.size() <= 1000;
+        && request.resource.data.text is string && request.resource.data.text.size() <= 1000
+        && isMyName(request.resource.data.get('by', ''));
       allow delete: if isMgr() || (canUse() && resource.data.uid == request.auth.uid);
     }
     match /photos/{id} {

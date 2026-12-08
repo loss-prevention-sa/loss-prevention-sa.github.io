@@ -208,7 +208,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '77';
+const APP_V = '78';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -634,8 +634,10 @@ async function printClosing(list) {
 const chatSeen = c => +(LS.get('lp_chat_' + c) || 0);
 const chatUnread = c => (S.chat || []).filter(m => m.ch === c && m.at > chatSeen(c) && m.uid !== S.user?.uid).length;
 const chatCur = () => { const t = S.chatCh || myShift()?.type || guessType(); return t === 'between' ? 'am' : t };
-const VT = { mobility: ['🛵', 'Mobility'], van: ['🚐', 'Van'] };
-function vehCard(m, me) { const v = VT[m.vtype] || ['🚗', m.vtype]; return `<div class="msg posts veh"><b>${v[0]} Vehicle assigned · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b><div class="prow"><span>Type</span><span class="pill">${esc(v[1])}</span></div><div class="prow"><span>Plate</span><b dir="ltr">${esc(m.plate)}</b></div><div class="prow"><span>Guest</span><b>${esc(m.guest)}</b></div></div>` }
+const CAR_SVG = '<svg viewBox="0 0 120 44" width="2.8em" height="1.05em" style="vertical-align:-0.1em" aria-hidden="true"><path d="M6 31c0-4 2-7 7-8l14-3c8-6 17-11 33-11 13 0 25 4 36 12l13 2c6 1 9 4 9 8v4c0 2-1 3-3 3h-7a11 11 0 0 0-21 0H39a11 11 0 0 0-21 0H9c-2 0-3-1-3-3z" fill="#141414"/><path d="M33 20c8-6 15-9 27-9 10 0 18 3 27 9z" fill="#5b6470"/><path d="M61 11v9" stroke="#141414" stroke-width="2"/><path d="M14 27h98" stroke="#B8934F" stroke-width="1.2" opacity=".8"/><circle cx="28" cy="37" r="7.5" fill="#141414" stroke="#B8934F" stroke-width="2"/><circle cx="93" cy="37" r="7.5" fill="#141414" stroke="#B8934F" stroke-width="2"/><path d="M108 24h6" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>';
+const VT = { mobility: ['🚘', 'Mobility', CAR_SVG], van: ['🚐', 'Van'] };
+const vIc = v => v[2] || v[0];
+function vehCard(m, me) { const v = VT[m.vtype] || ['🚗', m.vtype]; return `<div class="msg posts veh"><b>${vIc(v)} Vehicle assigned · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b><div class="prow"><span>Type</span><span class="pill">${esc(v[1])}</span></div><div class="prow"><span>Plate</span><b dir="ltr">${esc(m.plate)}</b></div><div class="prow"><span>Guest</span><b>${esc(m.guest)}</b></div></div>` }
 const RLV = ['Low', 'Medium', 'High', 'Critical'], RLK = ['Low', 'Medium', 'High'], RST = ['Open', 'In Progress', 'Resolved'];
 const rlvCls = l => ({ Low: 'ok', Medium: 'warn', High: 'hi', Critical: 'bad' }[l] || '');
 function riskCard(m, me) { return `<div class="msg posts risk ${rlvCls(m.level)}"><b>⚠️ New risk · ${esc(m.level)} · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b><span style="font-weight:700">${esc(m.title)}</span>${m.desc ? `<span>${esc(m.desc)}</span>` : ''}<span>Location: ${esc(m.location || '-')} · Likelihood: ${esc(m.likely)}</span>${m.action ? `<span>Action: ${esc(m.action)}</span>` : ''}${m.photo ? imgTag(m.photo, 'cimg') : ''}<span class="mute" style="font-size:12px">${esc(fDayE(dayStr(new Date(m.at))))} · ${tm(m.at)}</span></div>` }
@@ -764,12 +766,12 @@ function vDispatch() {
   const L = (S.chat || []).filter(m => m.kind === 'vehicle' && dayStr(new Date(m.at)) === today).sort((a, b) => b.at - a.at);
   return `<div class="wrap"><div class="row"><h1 style="font-size:20px;margin:0">Dispatcher</h1><span class="mute">Vehicle assignment</span></div>
   <span class="lbl">Vehicle type</span>
-  <div class="cat-grid">${Object.entries(VT).map(([k, [ic, l]]) => `<button class="cat-tile${f.type === k ? ' sel' : ''}" data-act="dv-type" data-v="${k}"><span class="ic">${ic}</span><b>${l}</b></button>`).join('')}</div>
+  <div class="cat-grid">${Object.entries(VT).map(([k, [ic, l, sv]]) => `<button class="cat-tile${f.type === k ? ' sel' : ''}" data-act="dv-type" data-v="${k}"><span class="ic"${sv && f.type === k ? ' style="background:#F2EDE4;border-radius:8px;padding:4px 6px"' : ''}>${sv || ic}</span><b>${l}</b></button>`).join('')}</div>
   <div class="field"><label for="dvPlate">Vehicle plate number</label><input id="dvPlate" dir="ltr" autocapitalize="characters" placeholder="1234 ABC" value="${esc(f.plate || '')}"></div>
   <div class="field"><label for="dvGuest">Guest name</label><input id="dvGuest" placeholder="Guest name" value="${esc(f.guest || '')}"></div>
   <button class="btn" data-act="dv-send">Submit</button>
   <span class="lbl" style="margin-top:6px">Today (${L.length})</span>
-  ${L.length ? L.map(m => `<div class="item" style="cursor:default"><span class="tx"><b>${(VT[m.vtype] || ['🚗'])[0]} ${esc((VT[m.vtype] || [, m.vtype])[1])} · <span dir="ltr">${esc(m.plate)}</span></b><span class="mute">${esc(m.guest)} · ${tm(m.at)} · ${esc(m.by)}</span></span></div>`).join('') : '<div class="empty">No vehicles assigned today</div>'}</div>`;
+  ${L.length ? L.map(m => `<div class="item" style="cursor:default"><span class="tx"><b>${vIc(VT[m.vtype] || ['🚗'])} ${esc((VT[m.vtype] || [, m.vtype])[1])} · <span dir="ltr">${esc(m.plate)}</span></b><span class="mute">${esc(m.guest)} · ${tm(m.at)} · ${esc(m.by)}</span></span></div>`).join('') : '<div class="empty">No vehicles assigned today</div>'}</div>`;
 }
 async function dvSend() {
   const f = S.dv || {}; const plate = ($('#dvPlate')?.value || '').trim().toUpperCase(), guest = ($('#dvGuest')?.value || '').trim();
