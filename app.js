@@ -206,7 +206,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '68';
+const APP_V = '69';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -698,8 +698,22 @@ async function lgSend(k) {
   S.lg = { k, villa, notes };
   if (!villa) { toast('Enter the villa number'); $('#lgVilla')?.focus(); return }
   const sh = myShift(); const ch = sh ? (sh.between ? 'am' : sh.type) : chatCur();
-  const m = { ch, kind: 'log', lk: k, villa: villa.slice(0, 20), notes: notes.slice(0, 500), text: `${K.name} – Villa ${villa}${notes ? ' – ' + notes : ''}`.slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() };
+  const m = { ch, shiftId: sh?.id || null, kind: 'log', lk: k, villa: villa.slice(0, 20), notes: notes.slice(0, 500), text: `${K.name} – Villa ${villa}${notes ? ' – ' + notes : ''}`.slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() };
   try { await W(() => addDoc(collection(db, 'chat'), m), 'Saved and sent to the shift chat'); notify('ch:' + ch, K.ic + ' ' + K.name, 'Villa ' + villa + (notes ? ' – ' + notes : '') + ' (' + S.me + ')'); S.lg = { k }; render() } catch (e) { }
+}
+const myCh = () => { const sh = myShift(); return { sh, ch: sh ? (sh.between ? 'am' : sh.type) : chatCur() } };
+const CATN = { obs: '📝 Note', task: '✅ Task', maint: '🛠️ Maintenance / Safety', lost: '🔎 Lost & Found', injury: '🔵 Code Blue' };
+function incChat(d, ch) {
+  const L = [];
+  if (d.cat === 'task') { L.push('Type: ' + d.type); if (d.location) L.push('Location: ' + d.location); if (d.notes) L.push(d.notes) }
+  else {
+    L.push(d.desc); const loc = [d.location, d.villa ? 'Villa/Room ' + d.villa : ''].filter(Boolean).join(' – '); if (loc) L.push('Location: ' + loc);
+    if (d.dept && d.dept !== 'Other') L.push('Reported to: ' + d.dept);
+    if (d.lost) { const o = d.lost; L.push('Owner: ' + (o.own === 'guest' ? 'Guest' : o.own === 'emp' ? 'Employee' : 'Unknown') + (o.name ? ' – ' + o.name : '')); if (o.by) L.push('Found by: ' + o.by); if (o.kept) L.push('Kept at: ' + o.kept) }
+    if (d.inj) { const j = d.inj; L.push((j.who === 'guest' ? 'Guest: ' : 'Employee: ') + (j.name || '-') + (j.id ? ' (ID ' + j.id + ')' : '') + (j.dept ? ' – ' + j.dept : '')); if (j.sec) L.push('Security attended: ' + j.sec); if (j.oth) L.push('Others attended: ' + j.oth) }
+    if (d.actions) L.push('Action taken: ' + d.actions.split(/\n+/).filter(Boolean).join(', '));
+  }
+  addDoc(collection(db, 'chat'), { ch, kind: 'inc', cat: d.cat === 'task' ? 'task' : d.cat, lines: L.map(x => String(x).slice(0, 400)), photos: (d.photos || []).slice(0, 6), photo: (d.photos || [])[0] || null, shiftId: d.shiftId || null, text: (CATN[d.cat] || 'Note') + ': ' + L.join(' | ').slice(0, 900), by: S.me, uid: S.user.uid, role: '', at: Date.now() }).catch(e => console.error(e));
 }
 function menuOpen() {
   const it = (act, ic, l, v = '') => `<button class="mitem" data-act="${act}"${v ? ` data-v="${v}"` : ''}><span class="mic">${ic}</span><b>${l}</b></button>`;
@@ -731,8 +745,9 @@ async function dvSend() {
   f.plate = plate; f.guest = guest;
   if (!plate) { toast('Enter the plate number'); $('#dvPlate')?.focus(); return } if (!guest) { toast('Enter the guest name'); $('#dvGuest')?.focus(); return }
   const v = VT[f.type] || ['🚗', f.type];
-  const m = { ch: 'all', kind: 'vehicle', vtype: f.type, plate: plate.slice(0, 30), guest: guest.slice(0, 80), text: `Vehicle assigned – ${v[1]} – ${plate} – ${guest}`.slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() };
-  try { await W(() => addDoc(collection(db, 'chat'), m), 'Vehicle logged and sent to chat'); notify('all', v[0] + ' Vehicle assigned', `${v[1]} · ${plate} · ${guest} (${S.me})`); S.dv = { type: f.type }; render() } catch (e) { }
+  const { sh: dsh, ch: dch } = myCh();
+  const m = { ch: dch, shiftId: dsh?.id || null, kind: 'vehicle', vtype: f.type, plate: plate.slice(0, 30), guest: guest.slice(0, 80), text: `Vehicle assigned – ${v[1]} – ${plate} – ${guest}`.slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() };
+  try { await W(() => addDoc(collection(db, 'chat'), m), 'Vehicle logged and sent to chat'); notify('ch:' + dch, v[0] + ' Vehicle assigned', `${v[1]} · ${plate} · ${guest} (${S.me})`); S.dv = { type: f.type }; render() } catch (e) { }
 }
 function chatMsgs(c) {
   const L = (S.chat || []).filter(m => m.ch === c); if (!L.length) return '<div class="empty">Start chatting with the shift</div>';
@@ -742,6 +757,7 @@ function chatMsgs(c) {
     const me = m.uid === S.user?.uid;
     if (m.kind === 'report') { const T = S.cfg.shiftTypes?.[m.type] || {}; return sep + `<div class="msg posts"><b>Shift report ready · ${tm(m.at)}</b><span>${esc(T.name || m.type)} · ${esc(fDayE(m.date))}</span><button class="btn" style="min-height:44px" data-act="rep-open" data-d="${esc(m.date)}" data-t="${esc(m.type)}">View & send report</button></div>` }
     if (m.kind === 'vehicle') return sep + vehCard(m, me);
+    if (m.kind === 'inc') return sep + `<div class="msg posts ${m.cat === 'injury' ? 'risk bad' : 'veh'}"><b>${CATN[m.cat] || '📝 Note'} · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b>${(m.lines || []).map(x => `<span>${esc(x)}</span>`).join('')}${(m.photos || (m.photo ? [m.photo] : [])).map(ph => imgTag(ph, 'cimg')).join('')}</div>`;
     if (m.kind === 'log') { const k = LOGK[m.lk] || LOGK.safe; return sep + `<div class="msg posts veh"><b>${k.ic} ${k.name} · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b><div class="prow"><span>Villa</span><b dir="ltr">${esc(m.villa)}</b></div>${m.notes ? `<span>${esc(m.notes)}</span>` : ''}</div>` }
     if (m.kind === 'closing') return sep + `<div class="msg posts ${m.ok ? 'rku ok' : 'risk'}"><b>🔒 Closing check · ${esc(m.area)} · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b>${m.ok ? '<span>All OK ✓</span>' : (m.issues || []).map(x => `<span>⚠️ ${esc(x.t)} – ${esc(x.n)}</span>`).join('')}${m.photo ? imgTag(m.photo, 'cimg') : ''}</div>`;
     if (m.kind === 'risk') return sep + riskCard(m, me);
@@ -1058,6 +1074,11 @@ function buildReport(date = S.supDate, type = S.supType) {
     if (i.actions) { L('Action taken:'); i.actions.split(/\n+/).filter(Boolean).forEach((a3, k) => L(k + 1 + '- ' + a3)) }
     if (j.sec) L('Security who attended: ' + j.sec); if (j.oth) L('Others who attended: ' + j.oth);
   }
+  const ids2 = new Set(G.map(x => x.id)); const CM = (S.chat || []).filter(m => m.shiftId && ids2.has(m.shiftId));
+  const VEH = CM.filter(m => m.kind === 'vehicle'), SAFE = CM.filter(m => m.kind === 'log' && m.lk === 'safe'), DOOR = CM.filter(m => m.kind === 'log' && m.lk === 'door');
+  if (VEH.length) { H('Dispatcher – Vehicle Assignment 🚐'); for (const m of VEH) L('• ' + tme(m.at) + ' – ' + ((VT[m.vtype] || [, m.vtype])[1]) + ' ' + m.plate + ' – Guest: ' + m.guest + ' (' + m.by + ')') }
+  if (SAFE.length) { H('Safety Box 🔐'); for (const m of SAFE) L('• ' + tme(m.at) + ' – Villa ' + m.villa + (m.notes ? ': ' + m.notes : '') + ' (' + m.by + ')') }
+  if (DOOR.length) { H('Door Programming 🚪'); for (const m of DOOR) L('• ' + tme(m.at) + ' – Villa ' + m.villa + (m.notes ? ': ' + m.notes : '') + ' (' + m.by + ')') }
   if (risk.length) { H('Risk Management ⚠️'); for (const r of risk) { L('• ' + r.title + ' – ' + (r.location || '') + ' | Level: ' + r.level + ' | Likelihood: ' + r.likely + ' | Status: ' + (r.status || 'Open'), { photos: r.photos || [] }); if (r.desc) L('  ' + r.desc); if (r.action) L('  Action taken: ' + r.action); L('  Reported by ' + r.staff + ' at ' + tme(r.at)) } }
   if (tsk.length) { H('Tasks'); for (const t of tsk) L('• ' + t.type + (t.location ? ' – ' + t.location : '') + (t.status === 'Completed' ? '' : ' (' + t.status + ')') + (t.notes ? '. ' + t.notes : ''), { photos: t.photos || [] }) }
   if (B.notes.length) { H('Notes'); for (const x of B.notes) L(x.t, x.o) }
@@ -1262,12 +1283,12 @@ function incCat(v) {
 const locV = () => { const v = $('#fLoc').value.trim(); return v === 'Villa' ? '' : v };
 async function saveInc() {
   const f = S.form; const desc = $('#fDesc').value.trim();
-  if (f.cat === 'task') { if (f.uploading) { toast('Wait for photos to upload'); return } const d = { shiftId: f.shiftId, date: f.date, shiftType: f.type, type: $('#fTType').value, staff: S.me, location: [locV(), $('#fVilla').value.trim() ? 'Villa/Room ' + $('#fVilla').value.trim() : ''].filter(Boolean).join(' – '), notes: desc, photos: f.photos, startAt: Date.now(), endAt: Date.now(), status: 'Completed' }; closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'Task logged') } catch (e) { } return }
+  if (f.cat === 'task') { if (f.uploading) { toast('Wait for photos to upload'); return } const d = { shiftId: f.shiftId, date: f.date, shiftType: f.type, type: $('#fTType').value, staff: S.me, location: [locV(), $('#fVilla').value.trim() ? 'Villa/Room ' + $('#fVilla').value.trim() : ''].filter(Boolean).join(' – '), notes: desc, photos: f.photos, startAt: Date.now(), endAt: Date.now(), status: 'Completed' }; closeSheet(); try { await W(() => addDoc(collection(db, 'tasks'), d), 'Task logged'); if (!myShift()?.test) incChat({ ...d, cat: 'task' }, myCh().ch) } catch (e) { } return }
   if (!desc) { toast('Write a description'); return } if (f.uploading) { toast('Wait for photos to upload'); return }
   const d = { shiftId: f.shiftId, date: f.date, type: f.type, staff: S.me, at: Date.now(), cat: f.cat || 'obs', desc, location: locV(), villa: $('#fVilla').value.trim(), dept: f.cat === 'injury' ? '' : $('#fDept').value, status: 'Closed', actions: $('#fAct').value.trim(), photos: f.photos, afterPhotos: [] };
   if (f.cat === 'lost') d.lost = { own: f.own || 'unknown', name: f.own === 'unknown' ? '' : $('#oName').value.trim(), by: $('#oBy').value.trim(), kept: $('#oKept').value.trim() };
   if (f.cat === 'injury') { const g = f.who !== 'emp'; d.inj = { who: g ? 'guest' : 'emp', name: $('#iName').value.trim(), id: g ? '' : $('#iId').value.trim(), dept: g ? '' : $('#iDept').value.trim(), sec: $('#iSec').value.trim(), oth: $('#iOth').value.trim() }; if (!g && !d.inj.name) { toast('Enter the injured employee’s name'); return } }
-  closeSheet(); try { await W(() => addDoc(collection(db, 'incidents'), d), 'Sent'); if (d.cat === 'injury') notify('all', 'Code Blue 🔵', (d.location || '') + (d.villa ? ' – ' + d.villa : '') + ' · ' + S.me) } catch (e) { }
+  closeSheet(); try { await W(() => addDoc(collection(db, 'incidents'), d), 'Sent'); if (!myShift()?.test) incChat(d, myCh().ch); if (d.cat === 'injury') notify('all', 'Code Blue 🔵', (d.location || '') + (d.villa ? ' – ' + d.villa : '') + ' · ' + S.me) } catch (e) { }
 }
 function incDetail(id) {
   const i = S.incidents.find(x => x.id === id); if (!i) return;
