@@ -208,7 +208,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '83';
+const APP_V = '84';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -1623,7 +1623,7 @@ function pushAsk() {
   if (S.review || S.mode !== 'app' || pushOn() || S.sheetOpen) return;
   if (!IN_APP && !('PushManager' in window && window.Notification)) return;
   const today = new Date().toDateString(); if (LS.get('lp_push_ask') === today) return; LS.set('lp_push_ask', today);
-  openSheet(`<div style="text-align:center;display:flex;flex-direction:column;gap:10px;padding-top:6px"><div style="width:64px;height:64px;border-radius:50%;background:#F6EBD6;margin:0 auto;display:flex;align-items:center;justify-content:center;font-size:30px">🔔</div><h2 style="font-size:19px">فعّل الإشعارات</h2><span class="mute">عشان توصلك الأكواد والمهام ورسائل الشفت حتى لو الجوال مقفول</span><button class="btn" data-act="push-on">تفعيل</button><button class="btn2" data-act="close" style="border:0;background:none;color:var(--goldInk)">لاحقاً</button></div>`);
+  openSheet(`<div style="text-align:center;display:flex;flex-direction:column;gap:10px;padding-top:6px"><div style="width:64px;height:64px;border-radius:50%;background:#F6EBD6;margin:0 auto;display:flex;align-items:center;justify-content:center;font-size:30px">🔔</div><h2 style="font-size:19px">فعّل الإشعارات</h2><button class="btn" data-act="push-on">تفعيل</button><button class="btn2" data-act="close" style="border:0;background:none;color:var(--goldInk)">لاحقاً</button></div>`);
 }
 async function pushSync(test) {
   if (S.review) return;
