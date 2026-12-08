@@ -208,7 +208,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '74';
+const APP_V = '75';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -720,7 +720,21 @@ function incChat(d, ch) {
   addChat({ ch, kind: 'inc', cat: d.cat === 'task' ? 'task' : d.cat, lines: L.map(x => String(x).slice(0, 400)), photos: (d.photos || []).slice(0, 6), photo: (d.photos || [])[0] || null, shiftId: d.shiftId || null, text: (CATN[d.cat] || 'Note') + ': ' + L.join(' | ').slice(0, 900), by: S.me, uid: S.user.uid, role: '', at: Date.now() }).catch(e => console.error(e));
 }
 const CODES = [['White', 'All Clear', '#FFFFFF', '#333'], ['Black', 'Lock Down', '#141414', '#fff'], ['Yellow', 'Fire Alarm', '#F2C94C', '#3A2A05'], ['Red', 'Fire or Smoke', '#C0392B', '#fff'], ['Green', 'Bomb Threat', '#2F7D4E', '#fff'], ['Blue', 'Medical Emergency', '#1F5FAD', '#fff'], ['Grey', 'Death on Property', '#8A8A8A', '#fff'], ['Orange', 'Safety Hazard', '#E67E22', '#fff'], ['Brown', 'Elevator Emergency', '#7B4B2A', '#fff'], ['1', 'Person in Danger', '#F5F1EA', '#141414'], ['13', 'Suspicious Activity', '#F5F1EA', '#141414']];
-function codesSheet() { openSheet(`${head2('📟 Emergency Codes')}<div class="codes" dir="ltr">${CODES.map(([c, m, bg, fg]) => `<div class="code-row"><span class="code-chip" style="background:${bg};color:${fg}">Code ${c}</span><b>${m}</b></div>`).join('')}</div>`) }
+function codesSheet() { openSheet(`${head2('📟 Emergency Codes')}<span class="mute">اضغط على الكود عشان تطلق تنبيه لكل الشفت، وتصير أنت المستلم للمهمة.</span><div class="codes" dir="ltr">${CODES.map(([c, m, bg, fg], i) => `<button class="code-row" data-act="code-pick" data-v="${i}" style="width:100%;cursor:pointer;font:inherit;color:inherit;text-align:left"><span class="code-chip" style="background:${bg};color:${fg}">Code ${c}</span><b>${m}</b></button>`).join('')}</div>`) }
+function codePick(i) { const [c, m, bg, fg] = CODES[+i] || []; if (!c) return; openSheet(`${head2('🚨 إطلاق Code ' + esc(c) + '؟')}<div class="code-row" dir="ltr"><span class="code-chip" style="background:${bg};color:${fg}">Code ${esc(c)}</span><b>${esc(m)}</b></div><div class="field"><label for="cdLoc">الموقع (اختياري)</label><input id="cdLoc" dir="ltr" placeholder="Villa 112"></div><span class="mute">بيوصل إشعار لكل موظفين الشفت والإدارة، وينكتب اسمك كمستلم للمهمة.</span><button class="btn" data-act="code-go" data-v="${+i}" style="background:${bg};color:${fg};border:1px solid rgba(0,0,0,.15)">إطلاق التنبيه للشفت</button><button class="btn2" data-act="codes">رجوع</button>`) }
+async function codeGo(i) {
+  const [c, m] = CODES[+i] || []; if (!c || !S.user) return;
+  const loc = ($('#cdLoc')?.value || '').trim().slice(0, 80); const { sh, ch } = myCh(); const now = Date.now();
+  const t = { shiftId: sh?.id || null, date: sh?.date || dayStr(new Date()), shiftType: sh?.type || ch, type: `Code ${c} – ${m}`, staff: S.me, location: loc, notes: '', photos: [], startAt: now, endAt: null, status: 'In Progress', urgent: true, code: c };
+  if (testOn() || sh?.test) t.test = true;
+  closeSheet();
+  try {
+    const ref = doc(collection(db, 'tasks')); W(() => setDoc(ref, t), `تم إطلاق Code ${c}`).catch(() => { });
+    await addChat({ ch, kind: 'code', code: c, meaning: m, location: loc, taskId: ref.id, shiftId: sh?.id || null, text: `🚨 Code ${c} – ${m}${loc ? ' – ' + loc : ''} (Receiver: ${S.me})`, by: S.me, uid: S.user.uid, role: '', at: now });
+    notify(['ch:' + ch, 'admins'], `🚨 Code ${c} – ${m}`, `${loc ? loc + ' · ' : ''}المستلم: ${S.me}`);
+  } catch (e) { console.error(e) }
+}
+const codeCard = (m, me) => { const C = CODES.find(x => x[0] === m.code) || ['', '', '#C0392B', '#fff']; const tk = S.tasks.find(x => x.id === m.taskId); const done = tk?.status === 'Completed'; return `<div class="msg posts" style="border:2px solid ${C[2] === '#FFFFFF' || C[2] === '#F5F1EA' ? '#141414' : C[2]}"><b dir="ltr" style="text-align:right">🚨 <span class="code-chip" style="background:${C[2]};color:${C[3]};padding:2px 8px;min-width:0">Code ${esc(m.code)}</span> · ${tm(m.at)}</b><span dir="ltr" style="text-align:right">${esc(m.meaning || '')}${m.location ? ' · ' + esc(m.location) : ''}</span><span class="mute">المستلم والمسؤول: ${me ? 'أنت' : esc(m.by)}</span>${done ? '<span class="pill">✓ تم الإنهاء</span>' : (me && tk ? `<button class="btn2" style="min-height:40px" data-act="task" data-v="${esc(m.taskId)}">تم الإنهاء / تحديث</button>` : '<span class="pill warn">جاري</span>')}</div>` };
 function menuOpen() {
   const it = (act, ic, l, v = '') => `<button class="mitem" data-act="${act}"${v ? ` data-v="${v}"` : ''}><span class="mic">${ic}</span><b>${l}</b></button>`;
   openSheet(`${head2('القائمة')}<span class="mute">${esc(S.me)}</span><div class="mlist">
@@ -763,6 +777,7 @@ function chatMsgs(c) {
     const me = m.uid === S.user?.uid;
     if (m.kind === 'report') { const T = S.cfg.shiftTypes?.[m.type] || {}; return sep + `<div class="msg posts"><b>تقرير الشفت جاهز · ${tm(m.at)}</b><span>${esc(T.name || m.type)} · ${esc(fDayE(m.date))}</span><button class="btn" style="min-height:44px" data-act="rep-open" data-d="${esc(m.date)}" data-t="${esc(m.type)}">عرض التقرير وإرساله</button></div>` }
     if (m.kind === 'vehicle') return sep + vehCard(m, me);
+    if (m.kind === 'code') return sep + codeCard(m, me);
     if (m.kind === 'inc') return sep + `<div class="msg posts ${m.cat === 'injury' ? 'risk bad' : 'veh'}"><b>${CATN[m.cat] || '📝 Note'} · ${tm(m.at)} · ${me ? 'أنت' : esc(m.by)}</b>${(m.lines || []).map(x => `<span>${esc(x)}</span>`).join('')}${(m.photos || (m.photo ? [m.photo] : [])).map(ph => imgTag(ph, 'cimg')).join('')}</div>`;
     if (m.kind === 'log') { const k = LOGK[m.lk] || LOGK.safe; return sep + `<div class="msg posts veh"><b>${k.ic} ${k.name} · ${tm(m.at)} · ${me ? 'أنت' : esc(m.by)}</b><div class="prow"><span>Villa</span><b dir="ltr">${esc(m.villa)}</b></div>${m.notes ? `<span>${esc(m.notes)}</span>` : ''}</div>` }
     if (m.kind === 'closing') return sep + `<div class="msg posts ${m.ok ? 'rku ok' : 'risk'}"><b>🔒 Closing check · ${esc(m.area)} · ${tm(m.at)} · ${me ? 'أنت' : esc(m.by)}</b>${m.ok ? '<span>All OK ✓</span>' : (m.issues || []).map(x => `<span>⚠️ ${esc(x.t)} – ${esc(x.n)}</span>`).join('')}${m.photo ? imgTag(m.photo, 'cimg') : ''}</div>`;
@@ -1470,7 +1485,7 @@ const A = {
   'push-on': () => { closeSheet(); pushEnable() },
   'dv-type': b => { S.dv = { ...(S.dv || {}), type: b.dataset.v, plate: $('#dvPlate')?.value || '', guest: $('#dvGuest')?.value || '' }; render() },
   'dv-send': () => dvSend(),
-  codes: () => codesSheet(),
+  codes: () => codesSheet(), 'code-pick': b => codePick(b.dataset.v), 'code-go': b => codeGo(b.dataset.v),
   'lg-send': b => lgSend(b.dataset.v),
   'risk-new': () => riskForm(),
   'risk-save': () => riskSave(),
