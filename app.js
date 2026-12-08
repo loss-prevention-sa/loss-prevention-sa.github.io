@@ -208,7 +208,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '73';
+const APP_V = '74';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -360,7 +360,8 @@ async function addAdmin() {
     let cred;
     try { cred = await createUserWithEmailAndPassword(sa, idEmail(id), pw) }
     catch (e) { if (e && e.code === 'auth/email-already-in-use') { try { cred = await signInWithEmailAndPassword(sa, idEmail(id), pw) } catch (e2) { throw { code: 'old-pw' } } } else throw e }
-    await setDoc(doc(db, 'admins', cred.user.uid), { name: n, empId: id, role: $('#admRole').value, at: Date.now(), by: S.me });
+    if ($('#admRole').value === 'review') await setDoc(doc(db, 'members', cred.user.uid), { name: n, empId: id, active: true, review: true, at: Date.now(), by: S.me });
+    else await setDoc(doc(db, 'admins', cred.user.uid), { name: n, empId: id, role: $('#admRole').value, at: Date.now(), by: S.me });
     await signOut(sa); toast('Added ' + n);
     $('#admName').value = ''; $('#admId').value = ''; $('#admPw').value = '';
   } catch (e) { console.error(e); toast(e && e.code === 'old-pw' ? 'This ID was an admin before. Use the same old password, or ask the owner to delete it' : 'Couldn’t add') }
@@ -1144,7 +1145,7 @@ function vStaff() {
   ${legacy.length ? `<h2 style="font-size:16px">Signed in with the old system (by name)</h2><div class="list">${legacy.map(m => `<div class="item"><span class="tx"><b>${esc(m.name)}</b><span class="mute">Signed in ${tm(m.joinedAt)}</span></span><button class="btn2 btn-bad" data-act="kick-uid" data-v="${esc(m.id)}">Remove</button></div>`).join('')}</div>` : ''}
   ${owner ? `<h2 style="font-size:17px">Admins</h2>
   <div class="list">${S.admins.filter(a => a.empId).map(a => `<div class="item" style="flex-wrap:wrap"><span class="tx"><b>${esc(a.name || '')}</b><span class="mute"><span dir="ltr">ID ${esc(a.empId)}</span> · ${a.role === 'management' ? 'Management' : a.role === 'supervisor' ? 'Supervisor' : 'Full admin'}${a.canAdmins ? ' · can add admins' : ''}</span></span>${a.id === S.user?.uid ? '<span class="pill mute">You</span>' : a.id === OWNER_UID ? '<span class="pill" style="background:#B8934F;color:#141414">Owner</span>' : `${isOwnerRole && a.role !== 'owner' ? `<button class="btn2" data-act="adm-perm" data-v="${esc(a.id)}">${a.canAdmins ? 'Remove add permission' : 'Give add permission'}</button>` : ''}${(a.role !== 'owner' || isOwnerRole) ? `<button class="btn2 btn-bad" data-act="adm-del" data-v="${esc(a.id)}">Delete</button>` : ''}`}</div>`).join('') || '<div class="empty">None</div>'}</div>` : ''}
-  ${owner ? `<div class="card"><b>Add admin</b><span class="mute">Signs in from "Admin sign in" with their employee ID and password.</span><div class="field"><label for="admName">Name</label><input id="admName" placeholder="Mr. Mohammed"></div><div class="field"><label for="admId">Employee ID</label><input id="admId" inputmode="numeric" dir="ltr"></div><div class="field"><label for="admRole">Role</label><select id="admRole"><option value="management">Management (like Mr. Mohammed and Mr. Turki)</option><option value="supervisor">Supervisor (shift board and reports only)</option>${isMe0 ? '<option value="owner">Full admin</option>' : ''}</select></div><div class="field"><label for="admPw">Password (6+ characters)</label><input id="admPw" type="password" dir="ltr" autocomplete="new-password"></div><button class="btn" data-act="adm-add">Add</button></div>` : ''}
+  ${owner ? `<div class="card"><b>Add admin</b><span class="mute">Signs in from "Admin sign in" with their employee ID and password.</span><div class="field"><label for="admName">Name</label><input id="admName" placeholder="Mr. Mohammed"></div><div class="field"><label for="admId">Employee ID</label><input id="admId" inputmode="numeric" dir="ltr"></div><div class="field"><label for="admRole">Role</label><select id="admRole"><option value="management">Management (like Mr. Mohammed and Mr. Turki)</option><option value="supervisor">Supervisor (shift board and reports only)</option>${isMe0 ? '<option value="owner">Full admin</option><option value="review">Apple review account (test only)</option>' : ''}</select></div><div class="field"><label for="admPw">Password (6+ characters)</label><input id="admPw" type="password" dir="ltr" autocomplete="new-password"></div><button class="btn" data-act="adm-add">Add</button></div>` : ''}
   <button class="btn2" data-act="logout">Sign out</button>`;
 }
 async function kick(empId) {
