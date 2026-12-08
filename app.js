@@ -208,7 +208,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '75';
+const APP_V = '76';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -411,7 +411,7 @@ function vStart() {
   ${S.isAdmin ? `<label class="check" style="background:${testOn() ? 'var(--warnBg)' : 'transparent'};border-radius:4px;padding:0 8px"><input type="checkbox" data-act="test-tg" ${testOn() ? 'checked' : ''}> <span style="display:flex;flex-direction:column;line-height:1.3">🧪 Test mode<span class="mute" style="font-size:12px;font-weight:400">Not in reports · no notifications</span></span></label>` : ''}
   <button class="btn" data-act="next-start">Next</button></div>`;
 }
-const eqTaker = (type, date) => S.shifts.filter(x => x.type === type && x.date === date && !!x.test === testOn() && x.eqTaker && !x.endAt && !isStale(x)).sort((a, b) => a.startAt - b.startAt)[0];
+const eqTaker = (type, date) => S.shifts.filter(x => x.type === type && x.date === date && !!x.test === testOn() && x.eqTaker && !isStale(x)).sort((a, b) => a.startAt - b.startAt)[0];
 function vHandoverIn() {
   const H = openHandovers(); const tk = eqTaker(S.pickType, shiftDate(S.pickType, Date.now())); const eq = tk ? [] : (S.cfg.equipment || []);
   return `<div class="wrap">
@@ -425,6 +425,16 @@ function vHandoverIn() {
 const hoCard = h => `<div class="card" style="gap:8px"><b style="font-size:15px">${esc(h.text)}</b><span class="mute" style="font-size:12px">${esc(h.by)} · ${esc(S.cfg?.shiftTypes?.[h.type]?.label || '')} · ${tm(h.at)} · ${esc(h.date ? fDay(h.date) : '')}</span>${h.status === 'open' ? `<button class="btn2" data-act="ho-close" data-v="${esc(h.id)}" style="background:var(--okBg);color:var(--okInk);border-color:var(--okBg)">Resolved</button>` : `<span class="mute" style="font-size:12px">Resolved: ${esc(h.closedBy || '')} · ${tm(h.closedAt)}</span>`}</div>`;
 
 const EARLY = 15 * 60000;
+const chgBtn = sh => (!sh.endAt && Date.now() - sh.startAt < 3600000) ? `<button class="btn2" style="border:0;background:none;color:var(--goldInk);min-height:40px" data-act="sh-chg">Picked the wrong shift? Change it</button>` : '';
+function shChgOpen() { const sh = myShift(); if (!sh) return; const T = S.cfg.shiftTypes || {}; openSheet(`${head2('Change shift')}<span class="mute">Pick the right shift. Everything you logged moves with you.</span>${TYPES.filter(k => k !== sh.type || sh.between).map(k => `<button class="btn2" data-act="sh-chg-go" data-v="${k}" style="justify-content:space-between"><b>${esc(T[k]?.name || k)}</b><span class="mute" dir="ltr">${esc(T[k]?.hours || '')}</span></button>`).join('')}`) }
+async function shChgGo(type) {
+  const sh = myShift(); const t = S.cfg.shiftTypes?.[type]; if (!sh || !t) return;
+  if (Date.now() - sh.startAt > 3600000) { closeSheet(); toast('You can change the shift only in the first hour'); return }
+  const date = shiftDate(type, sh.startAt); const other = S.shifts.find(x => x.id !== sh.id && x.type === type && x.date === date && !!x.test === !!sh.test && x.eqTaker && !isStale(x));
+  const d = { type, typeLabel: t.name, hours: t.hours, date, between: false, roundsRequired: sh.role === 'cr' ? 0 : t.rounds, minutes: t.minutes, zones: sh.role === 'cr' ? [] : zonesFor(type).map(z => ({ id: z.id, name: z.name, kind: z.kind, points: z.points })), eqTaker: !other };
+  if (sh.role === 'patrol') { d.closingList = S.cfg.closing || CLOSING }
+  closeSheet(); try { await W(() => updateDoc(doc(db, 'shifts', sh.id), d), 'Shift changed to ' + t.name); setTimeout(() => pushSync(), 2000) } catch (e) { }
+}
 function endBtn(sh) {
   const e = shiftEnd(sh);
   const n = `<div class="note" style="margin:0">Shift ends automatically${e ? ' at ' + tm(e) : ''}</div>`;
@@ -507,7 +517,7 @@ function vRound(sh) {
     h += `<button class="btn2 btn-bad" data-act="new-inc">+ Note / Issue</button>`;
   }
   if (sh.closingList) h += vClosing(sh);
-  h += `<div class="grid2"><button class="btn2" data-act="new-ho">+ Handover item</button>${endBtn(sh)}</div></div>`;
+  h += `<div class="grid2"><button class="btn2" data-act="new-ho">+ Handover item</button>${endBtn(sh)}</div>${chgBtn(sh)}</div>`;
   return h;
 }
 const CL_DUR = 90 * 60000;
@@ -853,7 +863,7 @@ function vCR(sh) {
   <div class="grid3">${[['occ', 'Occupancy %'], ['rooms', 'Rooms'], ['inh', 'In-house'], ['arr', 'Arrivals'], ['dep', 'Departures']].map(([k, l]) => `<div class="field"><label for="lb-${k}" style="font-size:12px">${l}</label><input id="lb-${k}" inputmode="decimal" value="${esc(lb[k] ?? '')}"></div>`).join('')}</div>
   <button class="btn2" data-act="crlobby">Save lobby numbers</button>
   <div class="grid2"><button class="btn2 btn-bad" data-act="new-inc">+ Note</button><button class="btn2" data-act="new-ho">+ Handover item</button></div>
-  ${endBtn(sh)}</div>`;
+  ${endBtn(sh)}${chgBtn(sh)}</div>`;
 }
 
 /* ---------- incidents & tasks ---------- */
@@ -1485,7 +1495,7 @@ const A = {
   'push-on': () => { closeSheet(); pushEnable() },
   'dv-type': b => { S.dv = { ...(S.dv || {}), type: b.dataset.v, plate: $('#dvPlate')?.value || '', guest: $('#dvGuest')?.value || '' }; render() },
   'dv-send': () => dvSend(),
-  codes: () => codesSheet(), 'code-pick': b => codePick(b.dataset.v), 'code-go': b => codeGo(b.dataset.v),
+  codes: () => codesSheet(), 'sh-chg': () => shChgOpen(), 'sh-chg-go': b => shChgGo(b.dataset.v), 'code-pick': b => codePick(b.dataset.v), 'code-go': b => codeGo(b.dataset.v),
   'lg-send': b => lgSend(b.dataset.v),
   'risk-new': () => riskForm(),
   'risk-save': () => riskSave(),
@@ -1534,7 +1544,10 @@ const A = {
   'adm-perm': b => { const a = S.admins.find(x => x.id === b.dataset.v); if (a) W(() => updateDoc(doc(db, 'admins', a.id), { canAdmins: !a.canAdmins }), a.canAdmins ? 'Permission removed' : 'Permission given').catch(() => { }) },
   'adm-del': b => W(() => deleteDoc(doc(db, 'admins', b.dataset.v)), 'Deleted').catch(() => { })
 };
-document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const f = A[b.dataset.act]; if (f) { e.preventDefault(); f(b) } });
+const NEED_SHIFT = new Set(['fcat', 'inc-save', 'new-task', 'task-save', 'new-ho', 'risk-new', 'risk-save', 'posts-open', 'posts-send', 'chat-send', 'lg-send', 'dv-send']);
+const noShift = (act, b) => (NEED_SHIFT.has(act) || (act === 'go' && ['dispatch', 'risk', 'safe', 'door'].includes(b?.dataset.v))) && !S.isAdmin && !myShift();
+function needShiftSheet() { openSheet(`${head2('Start your shift first')}<span>Start your shift first so everything you log counts in the shift report.</span><button class="btn" data-act="go" data-v="shift">Start shift</button>`) }
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const f = A[b.dataset.act]; if (f) { e.preventDefault(); if (noShift(b.dataset.act, b)) { needShiftSheet(); return } f(b) } });
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.matches('input[type=file][data-up]')) {
