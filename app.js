@@ -208,7 +208,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '84';
+const APP_V = '85';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -305,7 +305,7 @@ function _render() {
   else if (S.view === 'code' && S.isMgr) body = vCode();
   else if (S.role === 'management') body = vSup();
   else body = vShift();
-  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${testOn() ? '<span class="pill warn">🧪 Test</span>' : ''}${S.role === 'management' ? '<span class="pill" style="background:#B8934F;color:#141414">Management</span>' : S.role === 'supervisor' ? '<span class="pill mute">Supervisor</span>' : S.isAdmin ? '<span class="pill mute">Admin</span>' : ''}${LANG_BTN()}<button class="btn2" data-act="logout-ask" style="min-height:36px;padding:0 10px;font-size:13px">Sign out</button></div></div></header><main>${body}</main><nav class="tabs" aria-label="Sections"><div class="in" id="tabs"></div></nav>`;
+  root.innerHTML = `<header class="top"><div class="top-in"><div class="brand">${SHIELD(26)}<b class="serif">LOSS PREVENTION</b></div><div class="who"><span>${esc(S.me)}</span>${testOn() ? '<span class="pill warn">🧪 Test</span>' : ''}${S.role === 'management' ? '<span class="pill" style="background:#B8934F;color:#141414">Management</span>' : S.role === 'supervisor' ? '<span class="pill mute">Supervisor</span>' : S.isAdmin ? '<span class="pill mute">Admin</span>' : ''}${LANG_BTN()}<button class="btn2" data-act="logout-ask" style="min-height:36px;padding:0 10px;font-size:13px">Sign out</button></div></div><a href="tel:5555" aria-label="Emergency Number 5555" style="max-width:1120px;margin:10px auto 0;display:flex;align-items:center;justify-content:center;gap:10px;background:#A32D2D;color:#fff;border-radius:10px;padding:9px 12px;text-decoration:none;font-weight:700">📞 <span>Emergency Number</span><span dir="ltr" style="font-size:20px;letter-spacing:2px">5555</span></a></header><main>${body}</main><nav class="tabs" aria-label="Sections"><div class="in" id="tabs"></div></nav>`;
   renderNav(); hydrate();
 }
 function renderNav() {
