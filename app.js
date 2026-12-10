@@ -209,7 +209,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '90';
+const APP_V = '91';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -959,7 +959,7 @@ function vSup() {
   return `<div class="wrap wide">${head}${(V[S.sup] || vBoard)()}</div>`;
 }
 
-const RESTO = [['Sea Green Breakfast', '7:30 AM – 11:00 AM', ''], ['Spiaggia', '12:30 PM – 9:30 PM', 'Sun–Wed'], ['Spiaggia', '12:30 PM – 10:30 PM', 'Thu–Sat'], ['Al Forn Dinner', '6:00 PM – 12:00 AM', 'Tue–Sat']];
+const RESTO = [['Sea Green Breakfast', '7:30 AM – 11:00 AM', ''], ['Spiaggia', '12:30 PM – 9:30 PM (Sun–Wed)', '12:30 PM – 10:30 PM (Thu–Sat)'], ['Al Forn Dinner', '6:00 PM – 12:00 AM', 'Tue–Sat']];
 function vInstr() { return `<div class="card" style="gap:10px"><b style="font-size:18px">🍽️ <span>Restaurant Hours</span></b>${RESTO.map(([n, h, d]) => `<div class="row" style="justify-content:space-between;flex-wrap:nowrap;border-top:1px solid var(--line);padding-top:10px"><b dir="ltr">${n}</b><span dir="ltr" class="mute" style="text-align:left">${h}${d ? '<br>' + d : ''}</span></div>`).join('')}</div>` }
 /* ---------- management ---------- */
 const cutoffDay = () => { const d = new Date(); d.setDate(d.getDate() - (S.range === 'month' ? 30 : 7)); return dayStr(d) };
