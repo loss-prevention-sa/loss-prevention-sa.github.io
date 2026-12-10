@@ -209,7 +209,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '92';
+const APP_V = '93';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -1151,9 +1151,7 @@ function vReport() {
   <div class="grid3"><button class="btn gold" data-act="copy">Copy</button><a class="btn" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">WhatsApp</a><button class="btn2" data-act="pdf">${IC.dl} PDF</button></div>`;
 }
 function loadJs(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s) }) }
-async function makePdf(btn) {
-  btn.disabled = true; const old = btn.innerHTML; btn.textContent = 'Preparing…';
-  try {
+async function pdfDoc() {
     if (!window.jspdf) await loadJs('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
     await Promise.all([document.fonts.load('400 24px "IBM Plex Sans Arabic"'), document.fonts.load('700 24px "IBM Plex Sans Arabic"'), document.fonts.load('700 40px "Cormorant Garamond"')]);
     const rep = buildReport();
@@ -1180,9 +1178,24 @@ async function makePdf(btn) {
     pages.forEach((c, i) => { const g = c.getContext('2d'); g.font = F(15, false); g.fillStyle = '#5A5346'; g.textAlign = 'left'; g.direction = 'ltr'; g.fillText('Loss Prevention · ' + fDayE(S.supDate), M, Hd - 70); g.textAlign = 'right'; g.fillText('Page ' + (i + 1) + ' of ' + pages.length, Wd - M, Hd - 70) });
     const { jsPDF } = window.jspdf; const pdf = new jsPDF({ unit: 'pt', format: 'a4', compress: true });
     pages.forEach((c, i) => { if (i) pdf.addPage(); pdf.addImage(c.toDataURL('image/jpeg', 0.85), 'JPEG', 0, 0, 595.28, 841.89) });
-    pdf.save(`Loss-Prevention-${S.supType}-${S.supDate}.pdf`);
-  } catch (e) { console.error(e); toast('Couldn’t create the file') }
+    return pdf;
+}
+async function makePdf(btn) {
+  btn.disabled = true; const old = btn.innerHTML; btn.textContent = 'Preparing…';
+  try { const pdf = await pdfDoc(); pdf.save(`Loss-Prevention-${S.supType}-${S.supDate}.pdf`) } catch (e) { console.error(e); toast('Couldn’t create the file') }
   btn.disabled = false; btn.innerHTML = old;
+}
+let teamsFile = null;
+async function repTeams(btn) {
+  const key = S.supType + '|' + S.supDate; const name = `Loss-Prevention-${S.supType}-${S.supDate}.pdf`;
+  if (teamsFile && teamsFile.key === key) {
+    const f = teamsFile.file;
+    if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: name }) } catch (e) { } return }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name; a.click(); toast('File downloaded, open it in Teams and send it'); return
+  }
+  btn.disabled = true; btn.textContent = 'Preparing PDF…';
+  try { const pdf = await pdfDoc(); const blob = pdf.output('blob'); teamsFile = { key, file: new File([blob], name, { type: 'application/pdf' }) }; btn.disabled = false; btn.innerHTML = '✅ Ready · tap to send in Teams'; btn.style.cssText = 'background:#2E7D32;border-color:#2E7D32;color:#fff' }
+  catch (e) { console.error(e); toast('Couldn’t create the file'); btn.disabled = false; btn.textContent = 'Teams' }
 }
 
 /* ---------- staff & admins ---------- */
@@ -1460,11 +1473,11 @@ async function endShift() {
 function openReport(date, type) {
   S.supDate = date; S.supType = type; const txt = reportText(buildReport(date, type)); const mtxt = (txt + '\n\nBest regards,\n' + S.me + '\nLoss Prevention Department\nFour Seasons – Shura Island').split('\n').map(l => '\u200E' + l).join('\n'); const T = S.cfg.shiftTypes?.[type] || {};
   const subj = 'Security Report – ' + fDayE(date) + ' – ' + (T.name || type);
-  openSheet(`${head2('Shift report')}<span class="mute">This is the full team shift report. Send it on Outlook to Mr. Turki and Mr. Mohammed, and copy it to the Teams chat.</span>
+  openSheet(`${head2('Shift report')}<span class="mute">This is the full team shift report. Send it on Outlook to Mr. Turki and Mr. Mohammed, and tap Teams to send it as a PDF with photos in the RSS Loss Preventions chat.</span>
   <div class="report" id="repText" style="max-height:45vh;overflow:auto">${esc(txt)}</div>
-  <div class="grid2"><button class="btn gold" data-act="rep-copy" data-d="${esc(date)}" data-t="${esc(type)}">Copy (for Teams)</button><a class="btn" href="ms-outlook://compose?to=mohamed.ahmed%40fourseasons.com&cc=turki.alhamdi%40fourseasons.com&subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(mtxt)}">Outlook</a></div>
+  <div class="grid2"><button class="btn gold" data-act="rep-teams">Teams</button><a class="btn" href="ms-outlook://compose?to=mohamed.ahmed%40fourseasons.com&cc=turki.alhamdi%40fourseasons.com&subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(mtxt)}">Outlook</a></div>
   <a class="btn2" href="mailto:mohamed.ahmed@fourseasons.com?cc=turki.alhamdi%40fourseasons.com&subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(mtxt)}" style="text-align:center">Email (Mail app)</a>
-  <div class="grid2"><a class="btn2" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">WhatsApp</a><button class="btn2" data-act="pdf">${IC.dl} PDF</button></div>`);
+  <div class="grid3"><a class="btn2" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">WhatsApp</a><button class="btn2" data-act="pdf">${IC.dl} PDF</button><button class="btn2" data-act="rep-copy" data-d="${esc(date)}" data-t="${esc(type)}">Copy</button></div>`);
 }
 
 /* ================= events ================= */
@@ -1559,6 +1572,7 @@ const A = {
   copy: async () => { const t = reportText(buildReport()); try { await navigator.clipboard.writeText(t); toast('Copied') } catch (e) { const r = document.createRange(); r.selectNodeContents($('#repText')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Select the text and copy it') } },
   pdf: b => makePdf(b),
   'rep-open': b => openReport(b.dataset.d, b.dataset.t),
+  'rep-teams': b => repTeams(b),
   'rep-copy': async b => { const t = reportText(buildReport(b.dataset.d, b.dataset.t)); try { await navigator.clipboard.writeText(t); toast('Copied') } catch (e) { const r = document.createRange(); r.selectNodeContents($('#repText')); getSelection().removeAllRanges(); getSelection().addRange(r); toast('Select the text and copy it') } },
   'emp-add': () => { const n = $('#empName').value.trim(), id = $('#empId').value.trim(); if (!n) { toast('Enter the name'); return } if (!/^\d{2,12}$/.test(id)) { toast('Enter employee ID'); return } if (S.employees.some(e => e.id === id)) { toast('This ID is already registered'); return } W(() => setDoc(doc(db, 'employees', id), { name: n, at: Date.now(), by: S.me }), 'Added ' + n).catch(() => { }) },
   'emp-del': b => W(() => deleteDoc(doc(db, 'employees', b.dataset.v)), 'Deleted').catch(() => { }),
