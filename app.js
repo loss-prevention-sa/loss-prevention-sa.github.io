@@ -209,7 +209,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '88';
+const APP_V = '89';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -634,13 +634,20 @@ async function printClosing(list) {
 }
 /* ---------- chat ---------- */
 const chatSeen = c => +(LS.get('lp_chat_' + c) || 0);
-const chatUnread = c => (S.chat || []).filter(m => m.ch === c && m.at > chatSeen(c) && m.uid !== S.user?.uid).length;
+const chatUnread = c => (S.chat || []).filter(m => m.ch === c && m.kind !== 'vgo' && m.at > chatSeen(c) && m.uid !== S.user?.uid).length;
 const chatCur = () => { const t = S.chatCh || myShift()?.type || guessType(); return t === 'between' ? 'am' : t };
 const CAR_SVG = '<svg viewBox="0 0 240 90" width="2.9em" height="1.1em" style="vertical-align:-0.15em" aria-hidden="true"> <path d="M10 62c-2-9 2-15 12-17l34-6c20-17 44-27 74-27 28 0 50 9 70 24l22 4c9 2 14 8 14 16v6c0 3-2 5-5 5h-12a22 22 0 0 0-43 0H78a22 22 0 0 0-43 0H16c-4 0-6-2-6-5z" fill="#15171b"/> <path d="M62 40c18-14 40-22 68-22 24 0 42 7 58 20z" fill="#2c3440"/> <path d="M62 40c18-14 40-22 68-22 24 0 42 7 58 20" fill="none" stroke="#c9ccd1" stroke-width="2.2"/> <path d="M126 19v20" stroke="#15171b" stroke-width="3"/> <path d="M20 58h196" stroke="#c9ccd1" stroke-width="1.4" opacity=".7"/> <path d="M210 48h16" stroke="#e9eef5" stroke-width="3.5" stroke-linecap="round"/> <path d="M14 52h8" stroke="#b03030" stroke-width="3" stroke-linecap="round"/> <g fill="#0d0d0d" stroke="#b9a98a" stroke-width="2.5"><circle cx="56" cy="73" r="15"/><circle cx="200" cy="73" r="15"/></g> <g stroke="#b9a98a" stroke-width="1.2" opacity=".9"><path d="M56 60v26M43 73h26M47 64l18 18M65 64 47 82"/><path d="M200 60v26M187 73h26M191 64l18 18M209 64l-18 18"/></g> <g fill="#15171b"><circle cx="56" cy="73" r="3"/><circle cx="200" cy="73" r="3"/></g></svg>';
 const VAN_SVG = '<svg viewBox="0 0 240 100" width="2.9em" height="1.2em" style="vertical-align:-0.2em" aria-hidden="true"> <path d="M8 78V58c0-6 3-10 9-13l34-22c5-4 11-6 18-6h135c9 0 15 4 18 12l6 20c2 6 4 12 4 18v11c0 3-2 5-5 5h-13a22 22 0 0 0-43 0H80a22 22 0 0 0-43 0H13c-3 0-5-2-5-5z" fill="#15171b"/> <path d="M60 22h150" stroke="#9aa3b5" stroke-width="2.5" stroke-linecap="round"/> <path d="M56 46 74 28h26v18z" fill="#2c3440"/> <path d="M104 28h46v18h-46zM154 28h46c4 0 7 2 8 5l4 13h-58z" fill="#2c3440"/> <path d="M100 28v50M152 28v50" stroke="#15171b" stroke-width="2"/> <path d="M12 64h214" stroke="#c9ccd1" stroke-width="1.4" opacity=".6"/> <path d="M10 54h14" stroke="#e9eef5" stroke-width="3.5" stroke-linecap="round"/> <path d="M226 56v10" stroke="#b03030" stroke-width="3" stroke-linecap="round"/> <g fill="#0d0d0d" stroke="#c9ccd1" stroke-width="2.5"><circle cx="58" cy="83" r="15"/><circle cx="198" cy="83" r="15"/></g> <g stroke="#c9ccd1" stroke-width="2" opacity=".9"><path d="M58 70v26M45 83h26M49 74l18 18M67 74 49 92"/><path d="M198 70v26M185 83h26M189 74l18 18M207 74l-18 18"/></g> <g fill="#15171b"><circle cx="58" cy="83" r="3"/><circle cx="198" cy="83" r="3"/></g></svg>';
 const VT = { mobility: ['🚘', 'Mobility', CAR_SVG], van: ['🚐', 'Van', VAN_SVG] };
 const vIc = v => v[2] || v[0];
-function vehCard(m, me) { const v = VT[m.vtype] || ['🚗', m.vtype]; return `<div class="msg posts veh"><b>${vIc(v)} Vehicle assigned · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b><div class="prow"><span>Type</span><span class="pill">${esc(v[1])}</span></div><div class="prow"><span>Plate</span><b dir="ltr">${esc(m.plate)}</b></div><div class="prow"><span>Guest</span><b>${esc(m.guest)}</b></div></div>` }
+const vGone = () => { const M = new Map(); for (const x of (S.chat || [])) if (x.kind === 'vgo' && x.vid && !M.has(x.vid)) M.set(x.vid, x); return M };
+function vehCard(m, me) { const v = VT[m.vtype] || ['🚗', m.vtype]; return `<div class="msg posts veh"><b>${vIc(v)} Vehicle assigned · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b><div class="prow"><span>Type</span><span class="pill">${esc(v[1])}</span></div><div class="prow"><span>Plate</span><b dir="ltr">${esc(m.plate)}</b></div><div class="prow"><span>Assigned To</span><b>${esc(m.guest)}</b></div><button class="btn" style="min-height:44px;background:#2F7D4E;border-color:#2F7D4E" data-act="veh-go" data-id="${esc(m.id)}">GO 🚀</button></div>` }
+async function vehGo(id) {
+  const m = (S.chat || []).find(x => x.id === id && x.kind === 'vehicle'); if (!m || !S.user) return;
+  if (vGone().has(id)) { toast('Vehicle already marked as departed'); return }
+  const d = { ch: m.ch, shiftId: myShift()?.id || m.shiftId || null, kind: 'vgo', vid: id, vtype: m.vtype, plate: m.plate, text: ('Vehicle departed (GO) – ' + m.plate).slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() };
+  try { await W(() => addChat(d), 'Vehicle departure logged ✅') } catch (e) { }
+}
 const RLV = ['Low', 'Medium', 'High', 'Critical'], RLK = ['Low', 'Medium', 'High'], RST = ['Open', 'In Progress', 'Resolved'];
 const rlvCls = l => ({ Low: 'ok', Medium: 'warn', High: 'hi', Critical: 'bad' }[l] || '');
 function riskCard(m, me) { return `<div class="msg posts risk ${rlvCls(m.level)}"><b>⚠️ New risk · ${esc(m.level)} · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b><span style="font-weight:700">${esc(m.title)}</span>${m.desc ? `<span>${esc(m.desc)}</span>` : ''}<span>Location: ${esc(m.location || '-')} · Likelihood: ${esc(m.likely)}</span>${m.action ? `<span>Action: ${esc(m.action)}</span>` : ''}${m.photo ? imgTag(m.photo, 'cimg') : ''}<span class="mute" style="font-size:12px">${esc(fDayE(dayStr(new Date(m.at))))} · ${tm(m.at)}</span></div>` }
@@ -766,15 +773,16 @@ function menuOpen() {
 }
 function vDispatch() {
   const f = S.dv || (S.dv = { type: 'mobility' }); const today = dayStr(new Date());
-  const L = (S.chat || []).filter(m => m.kind === 'vehicle' && dayStr(new Date(m.at)) === today).sort((a, b) => b.at - a.at);
+  const L = (S.chat || []).filter(m => m.kind === 'vehicle' && dayStr(new Date(m.at)) === today).sort((a, b) => b.at - a.at); const GN = vGone();
   return `<div class="wrap"><div class="row"><h1 style="font-size:20px;margin:0">Dispatcher</h1><span class="mute">Vehicle assignment</span></div>
   <span class="lbl">Vehicle type</span>
   <div class="cat-grid">${Object.entries(VT).map(([k, [ic, l, sv]]) => `<button class="cat-tile${f.type === k ? ' sel' : ''}" data-act="dv-type" data-v="${k}"><span class="ic"${sv && f.type === k ? ' style="background:#F2EDE4;border-radius:8px;padding:4px 6px"' : ''}>${sv || ic}</span><b>${l}</b></button>`).join('')}</div>
   <div class="field"><label for="dvPlate">Vehicle plate number</label><input id="dvPlate" dir="ltr" autocapitalize="characters" placeholder="1234 ABC" value="${esc(f.plate || '')}"></div>
-  <div class="field"><label for="dvGuest">Guest name</label><input id="dvGuest" placeholder="Guest name" value="${esc(f.guest || '')}"></div>
+  <div class="field"><label for="dvGuest">Assigned To</label><input id="dvGuest" placeholder="Name" value="${esc(f.guest || '')}"></div>
   <button class="btn" data-act="dv-send">Submit</button>
+  ${(() => { const sh = myShift(); const R = sh ? (S.chat || []).filter(m => m.kind === 'vehicle' && m.shiftId === sh.id) : L; const ids = new Set(R.map(m => m.id)); const gone = [...vGone().values()].filter(g => sh ? g.shiftId === sh.id : ids.has(g.vid)).length; return `<div class="card" style="gap:6px"><b>Dispatcher – Shift Summary</b><div class="row" style="justify-content:space-between"><span>Total Vehicles Registered</span><b dir="ltr">${String(ids.size).padStart(2, '0')}</b></div><div class="row" style="justify-content:space-between"><span>Total Vehicles Departed (GO)</span><b dir="ltr">${String(gone).padStart(2, '0')}</b></div></div>` })()}
   <span class="lbl" style="margin-top:6px">Today (${L.length})</span>
-  ${L.length ? L.map(m => `<div class="item" style="cursor:default"><span class="tx"><b>${vIc(VT[m.vtype] || ['🚗'])} ${esc((VT[m.vtype] || [, m.vtype])[1])} · <span dir="ltr">${esc(m.plate)}</span></b><span class="mute">${esc(m.guest)} · ${tm(m.at)} · ${esc(m.by)}</span></span></div>`).join('') : '<div class="empty">No vehicles assigned today</div>'}</div>`;
+  ${L.length ? L.map(m => { const g = GN.get(m.id); return `<div class="item" style="cursor:default"><span class="tx"><b>${vIc(VT[m.vtype] || ['🚗'])} ${esc((VT[m.vtype] || [, m.vtype])[1])} · <span dir="ltr">${esc(m.plate)}</span></b><span class="mute">${esc(m.guest)} · ${tm(m.at)} · ${esc(m.by)}${g ? ' · Departed ' + tm(g.at) : ''}</span></span>${g ? '<span class="pill ok">GO ✓</span>' : `<button class="btn" style="min-height:40px;padding:0 14px;background:#2F7D4E;border-color:#2F7D4E" data-act="veh-go" data-id="${esc(m.id)}">GO</button>`}</div>` }).join('') : '<div class="empty">No vehicles assigned today</div>'}</div>`;
 }
 async function dvSend() {
   const f = S.dv || {}; const plate = ($('#dvPlate')?.value || '').trim().toUpperCase(), guest = ($('#dvGuest')?.value || '').trim();
@@ -787,12 +795,13 @@ async function dvSend() {
 }
 function chatMsgs(c) {
   const L = (S.chat || []).filter(m => m.ch === c); if (!L.length) return '<div class="empty">Start chatting with the shift</div>';
-  let last = '';
+  let last = ''; const GONE = vGone();
   return L.map(m => {
     const d = fDay(dayStr(new Date(m.at))); const sep = d !== last ? `<div class="cday">${esc(d)}</div>` : ''; last = d;
     const me = m.uid === S.user?.uid;
     if (m.kind === 'report') { const T = S.cfg.shiftTypes?.[m.type] || {}; return sep + `<div class="msg posts"><b>Shift report ready · ${tm(m.at)}</b><span>${esc(T.name || m.type)} · ${esc(fDayE(m.date))}</span><button class="btn" style="min-height:44px" data-act="rep-open" data-d="${esc(m.date)}" data-t="${esc(m.type)}">View & send report</button></div>` }
-    if (m.kind === 'vehicle') return sep + vehCard(m, me);
+    if (m.kind === 'vgo') return '';
+    if (m.kind === 'vehicle') return GONE.has(m.id) ? '' : sep + vehCard(m, me);
     if (m.kind === 'code') return sep + codeCard(m, me);
     if (m.kind === 'inc') return sep + `<div class="msg posts ${m.cat === 'injury' ? 'risk bad' : 'veh'}"><b>${CATN[m.cat] || '📝 Note'} · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b>${(m.lines || []).map(x => `<span>${esc(x)}</span>`).join('')}${(m.photos || (m.photo ? [m.photo] : [])).map(ph => imgTag(ph, 'cimg')).join('')}</div>`;
     if (m.kind === 'log') { const k = LOGK[m.lk] || LOGK.safe; return sep + `<div class="msg posts veh"><b>${k.ic} ${k.name} · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b><div class="prow"><span>Villa</span><b dir="ltr">${esc(m.villa)}</b></div>${m.notes ? `<span>${esc(m.notes)}</span>` : ''}</div>` }
@@ -1114,7 +1123,7 @@ function buildReport(date = S.supDate, type = S.supType) {
   }
   const ids2 = new Set(G.map(x => x.id)); const CM = (S.chat || []).filter(m => m.shiftId && ids2.has(m.shiftId));
   const VEH = CM.filter(m => m.kind === 'vehicle'), SAFE = CM.filter(m => m.kind === 'log' && m.lk === 'safe'), DOOR = CM.filter(m => m.kind === 'log' && m.lk === 'door');
-  if (VEH.length) { H('Dispatcher – Vehicle Assignment 🚐'); for (const m of VEH) L('• ' + tme(m.at) + ' – ' + ((VT[m.vtype] || [, m.vtype])[1]) + ' ' + m.plate + ' – Guest: ' + m.guest + ' (' + m.by + ')') }
+  if (VEH.length) { const GG = vGone(); H('Dispatcher – Vehicle Assignment 🚐'); for (const m of VEH) { const g = GG.get(m.id); L('• ' + tme(m.at) + ' – ' + ((VT[m.vtype] || [, m.vtype])[1]) + ' ' + m.plate + ' – Assigned To: ' + m.guest + ' (' + m.by + ')' + (g ? ' – Departed ' + tme(g.at) : '')) } const dep = VEH.filter(m => GG.has(m.id)).length; L('Dispatcher – Shift Summary'); L('Total Vehicles Registered: ' + String(VEH.length).padStart(2, '0')); L('Total Vehicles Departed (GO): ' + String(dep).padStart(2, '0')) }
   if (SAFE.length) { H('Safety Box 🔐'); for (const m of SAFE) L('• ' + tme(m.at) + ' – Villa ' + m.villa + (m.notes ? ': ' + m.notes : '') + ' (' + m.by + ')') }
   if (DOOR.length) { H('Door Programming 🚪'); for (const m of DOOR) L('• ' + tme(m.at) + ' – Villa ' + m.villa + (m.notes ? ': ' + m.notes : '') + ' (' + m.by + ')') }
   if (risk.length) { H('Risk Management ⚠️'); for (const r of risk) { L('• ' + r.title + ' – ' + (r.location || '') + ' | Level: ' + r.level + ' | Likelihood: ' + r.likely + ' | Status: ' + (r.status || 'Open'), { photos: r.photos || [] }); if (r.desc) L('  ' + r.desc); if (r.action) L('  Action taken: ' + r.action); L('  Reported by ' + r.staff + ' at ' + tme(r.at)) } }
@@ -1501,7 +1510,7 @@ const A = {
   menu: () => menuOpen(),
   'push-on': () => { closeSheet(); pushEnable() },
   'dv-type': b => { S.dv = { ...(S.dv || {}), type: b.dataset.v, plate: $('#dvPlate')?.value || '', guest: $('#dvGuest')?.value || '' }; render() },
-  'dv-send': () => dvSend(),
+  'dv-send': () => dvSend(), 'veh-go': b => vehGo(b.dataset.id),
   codes: () => codesSheet(), 'sh-chg': () => shChgOpen(), 'sh-chg-go': b => shChgGo(b.dataset.v), 'code-pick': b => codePick(b.dataset.v), 'code-go': b => codeGo(b.dataset.v),
   'lg-send': b => lgSend(b.dataset.v),
   'risk-new': () => riskForm(),
@@ -1571,7 +1580,7 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('input', e => {
   const t0 = e.target;
-  if ((t0.tagName === 'TEXTAREA' || (t0.tagName === 'INPUT' && !['password', 'number', 'date', 'time', 'file', 'checkbox'].includes(t0.type))) && t0.dataset.dg == null) {
+  if ((t0.tagName === 'TEXTAREA' || (t0.tagName === 'INPUT' && !['password', 'number', 'date', 'time', 'file', 'checkbox'].includes(t0.type))) && t0.dataset.dg == null && t0.id !== 'chatIn') {
     const bad = /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/g; let w = t0.nextElementSibling?.classList?.contains('arwarn') ? t0.nextElementSibling : null;
     if (bad.test(t0.value)) { t0.value = t0.value.replace(bad, ''); if (!w) { w = document.createElement('small'); w.className = 'arwarn'; w.textContent = 'English only'; t0.insertAdjacentElement('afterend', w) } clearTimeout(w._t); w._t = setTimeout(() => w.remove(), 3500) }
   }
