@@ -208,7 +208,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '85';
+const APP_V = '86';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -433,7 +433,7 @@ async function shChgGo(type) {
   if (!canStart(type)) { closeSheet(); toast('Not this shift’s time · pick the right shift'); return }
   const date = shiftDate(type, sh.startAt); const other = S.shifts.find(x => x.id !== sh.id && x.type === type && x.date === date && !!x.test === !!sh.test && x.eqTaker && !isStale(x));
   const d = { type, typeLabel: t.name, hours: t.hours, date, between: false, roundsRequired: sh.role === 'cr' ? 0 : t.rounds, minutes: t.minutes, zones: sh.role === 'cr' ? [] : zonesFor(type).map(z => ({ id: z.id, name: z.name, kind: z.kind, points: z.points })), eqTaker: !other };
-  if (sh.role === 'patrol') { d.closingList = S.cfg.closing || CLOSING }
+  if (sh.role === 'patrol') { d.closingList = type === 'night' ? (S.cfg.closing || CLOSING) : null; if (type === 'night' && !sh.closing) d.closing = {} }
   closeSheet(); try { await W(() => updateDoc(doc(db, 'shifts', sh.id), d), 'Shift changed to ' + t.name); setTimeout(() => pushSync(), 2000) } catch (e) { }
 }
 function endBtn(sh) {
@@ -517,7 +517,7 @@ function vRound(sh) {
     if (n) h += `<div class="card"><b>Rounds</b>${(sh.rounds || []).map(x => `<div class="row"><span>Round ${x.n} · ${tm(x.startAt)} – ${tm(x.endAt)}</span><span>${doneIn(sh, x.n)}/${Pp.length} ${pill(x.status)}</span></div>`).join('')}</div>`;
     h += `<button class="btn2 btn-bad" data-act="new-inc">+ Note / Issue</button>`;
   }
-  if (sh.closingList) h += vClosing(sh);
+  if (sh.closingList && sh.type === 'night') h += vClosing(sh);
   h += `<div class="grid2"><button class="btn2" data-act="new-ho">+ Handover item</button>${endBtn(sh)}</div>${chgBtn(sh)}</div>`;
   return h;
 }
@@ -1413,7 +1413,7 @@ async function startShift() {
   S.pickBetween = false;
   if (tk0) d.equipIn = []; else d.eqTaker = true;
   if (testOn()) d.test = true;
-  if (S.pickRole === 'patrol') { d.closingList = S.cfg.closing || CLOSING; d.closing = {} }
+  if (S.pickRole === 'patrol' && type === 'night') { d.closingList = S.cfg.closing || CLOSING; d.closing = {} }
   S.startStep = 'type'; S.equip = {};
   try { await W(() => addDoc(collection(db, 'shifts'), d), 'Shift started'); setTimeout(() => pushSync(), 2500) } catch (e) { }
 }
@@ -1491,7 +1491,7 @@ const A = {
   'pr-close': () => { const el = $('#printArea'); if (el) { el.hidden = true; el.innerHTML = '' } document.body.classList.remove('printing') },
   'end-round': () => { const sh = myShift(); const r = sh && curRound(sh); if (!r) return; const left = pts(sh).length - doneIn(sh, r.n); confirmSheet('End round ' + r.n + '?', left ? `Left ${left} points left, the round will be marked incomplete.` : 'All points done.', 'end-round-ok', 'End round') },
   'end-round-ok': () => endRound(),
-  'end-shift': () => { const sh = myShift(); if (!sh || !S.isAdmin) return; if (sh.between && !S.isAdmin) { toast('Between shift closes automatically'); return } { const e = shiftEnd(sh); if (!S.isAdmin && e && Date.now() < e - EARLY) { toast('You can’t end the shift before ' + tm(e - EARLY)); return } } const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
+  'end-shift': () => { const sh = myShift(); if (!sh || !S.isAdmin) return; if (sh.between && !S.isAdmin) { toast('Between shift closes automatically'); return } { const e = shiftEnd(sh); if (!S.isAdmin && e && Date.now() < e - EARLY) { toast('You can’t end the shift before ' + tm(e - EARLY)); return } } const n = (sh.rounds || []).filter(x => x.status !== 'active').length + (curRound(sh) ? 1 : 0); const clLeft = sh.closingList && sh.type === 'night' ? clItems(sh).filter(i => !sh.closing?.[i.id]).length : 0;
     confirmSheet('End shift?', sh.role === 'cr' ? 'Control Room' : `Rounds done ${n} of ${sh.roundsRequired}.${curRound(sh) ? ' The current round will end.' : ''}${clLeft ? ' ' + clLeft + ' closing checklist items not checked.' : ''}`, 'end-shift-ok', 'End shift', `<div class="field"><label for="esHo">Handover items for the next shift (one per line, optional)</label><textarea id="esHo"></textarea></div>${sh.eqTaker ? '<label class="check"><input type="checkbox" id="esEq" checked> Equipment handed over complete</label>' : ''}`) },
   'end-shift-ok': () => endShift(),
   install: () => installApp(),
