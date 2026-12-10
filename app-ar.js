@@ -209,7 +209,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '89';
+const APP_V = '90';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -274,7 +274,14 @@ function startData() {
   }
   render();
 }
-const rer = () => { if (!S.sheetOpen && !(S.view === 'chat' && $('#chatList'))) render(); else renderNav() };
+function renderKeep() {
+  const keep = {}; document.querySelectorAll('main input[id], main textarea[id]').forEach(e => { if (!['checkbox', 'radio', 'file'].includes(e.type) && e.value) keep[e.id] = e.value });
+  const foc = document.activeElement && document.activeElement.closest && document.activeElement.closest('main') ? document.activeElement.id : '';
+  render();
+  for (const id in keep) { const e = document.getElementById(id); if (e && !e.value) e.value = keep[id] }
+  if (foc) { const e = document.getElementById(foc); if (e) { e.focus(); try { const n = e.value.length; e.setSelectionRange(n, n) } catch (x) { } } }
+}
+const rer = () => { if (!S.sheetOpen && !(S.view === 'chat' && $('#chatList'))) renderKeep(); else renderNav() };
 
 /* ================= render ================= */
 function render() {
