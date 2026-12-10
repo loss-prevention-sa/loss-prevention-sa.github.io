@@ -188,12 +188,13 @@ async function processRequests() {
   for (const r of S.requests) {
     if (r.status !== 'pending' || processing.has(r.id + r.at)) continue;
     processing.add(r.id + r.at);
-    const nowStep = Math.floor(Date.now() / STEP);
-    const valid = []; for (let s = nowStep - 2; s <= nowStep; s++) valid.push(await codeAt(s));
+    const nowStep = Math.floor(Date.now() / STEP), reqStep = Math.floor((r.at || Date.now()) / STEP);
+    const steps = new Set(); for (let s = reqStep - 9; s <= reqStep + 3; s++) steps.add(s); for (let s = nowStep - 9; s <= nowStep + 3; s++) steps.add(s);
+    const valid = []; for (const s of steps) valid.push(await codeAt(s));
     const emp = S.employees.find(e => e.id === String(r.name || '').trim()); const staff = emp && emp.name;
     const blocked = emp && S.blocked.some(b => b.id === emp.id);
     const okCode = valid.includes(r.code);
-    const fresh = Date.now() - (r.at || 0) < 120000;
+    const fresh = Math.abs(Date.now() - (r.at || 0)) < 300000;
     let status = 'rejected', why = 'Wrong code';
     if (!staff) why = 'Employee ID not registered'; else if (blocked) why = 'Removed'; else if (!fresh) why = 'Old request'; else if (okCode) { status = 'approved'; why = 'Correct code' }
     try {
@@ -208,7 +209,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '86';
+const APP_V = '87';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
