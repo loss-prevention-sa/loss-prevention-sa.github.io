@@ -209,7 +209,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '87';
+const APP_V = '88';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -936,13 +936,15 @@ function supFilters() {
 }
 function vSup() {
   if (!S.cfg) return cfgMissing();
-  const tabs = S.isMgr ? [['mgmt', 'الملخص'], ['issues', 'المشاكل'], ['assign', 'تكليف المهام'], ['board', 'لوحة الشفت'], ['report', 'التقرير'], ['arch', 'الأرشيف'], ['staff', 'الموظفين'], ['settings', 'الإعدادات']] : [['board', 'لوحة الشفت'], ['report', 'التقرير'], ['arch', 'الأرشيف']];
+  const tabs = S.isMgr ? [['mgmt', 'الملخص'], ['issues', 'المشاكل'], ['assign', 'تكليف المهام'], ['board', 'لوحة الشفت'], ['report', 'التقرير'], ['arch', 'الأرشيف'], ['staff', 'الموظفين'], ['settings', 'الإعدادات'], ['instr', 'Instructions']] : [['board', 'لوحة الشفت'], ['report', 'التقرير'], ['arch', 'الأرشيف'], ['instr', 'Instructions']];
   if (!tabs.some(t => t[0] === S.sup)) S.sup = tabs[0][0];
   const head = `<div class="subtabs">${tabs.map(([k, l]) => `<button class="chip ${S.sup === k ? 'on' : ''}" data-act="sup" data-v="${k}">${l}</button>`).join('')}</div>`;
-  const V = { assign: vAssign, mgmt: vMgmt, issues: vIssues, board: vBoard, report: vReport, arch: vArch, perf: vPerf, staff: vStaff, settings: vSettingsHint };
+  const V = { assign: vAssign, mgmt: vMgmt, issues: vIssues, board: vBoard, report: vReport, arch: vArch, perf: vPerf, staff: vStaff, settings: vSettingsHint, instr: vInstr };
   return `<div class="wrap wide">${head}${(V[S.sup] || vBoard)()}</div>`;
 }
 
+const RESTO = [['Sea Green Breakfast', '7:30 AM – 11:00 AM', ''], ['Spiaggia', '12:30 PM – 9:30 PM', 'Sun–Wed'], ['Spiaggia', '12:30 PM – 10:30 PM', 'Thu–Sat'], ['Al Forn Dinner', '6:00 PM – 12:00 AM', 'Tue–Sat']];
+function vInstr() { return `<div class="card" style="gap:10px"><b style="font-size:18px">🍽️ <span>أوقات المطاعم</span></b>${RESTO.map(([n, h, d]) => `<div class="row" style="justify-content:space-between;flex-wrap:nowrap;border-top:1px solid var(--line);padding-top:10px"><b dir="ltr">${n}</b><span dir="ltr" class="mute" style="text-align:left">${h}${d ? '<br>' + d : ''}</span></div>`).join('')}</div>` }
 /* ---------- management ---------- */
 const cutoffDay = () => { const d = new Date(); d.setDate(d.getDate() - (S.range === 'month' ? 30 : 7)); return dayStr(d) };
 function rangeChips() { return `<div class="chips">${[['week', 'آخر 7 أيام'], ['month', 'آخر 30 يوم']].map(([k, l]) => `<button class="chip ${(S.range || 'week') === k ? 'on' : ''}" data-act="range" data-v="${k}">${l}</button>`).join('')}</div>` }
