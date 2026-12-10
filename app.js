@@ -209,7 +209,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '91';
+const APP_V = '92';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -274,8 +274,11 @@ function startData() {
   }
   render();
 }
+const DIRTY = new Set();
+document.addEventListener('input', e => { const t = e.target; if (t && t.id && t.closest && t.closest('main')) DIRTY.add(t.id) }, true);
+document.addEventListener('click', e => { if (e.target && e.target.closest && e.target.closest('[data-act]')) DIRTY.clear() }, true);
 function renderKeep() {
-  const keep = {}; document.querySelectorAll('main input[id], main textarea[id]').forEach(e => { if (!['checkbox', 'radio', 'file'].includes(e.type) && e.value) keep[e.id] = e.value });
+  const keep = {}; document.querySelectorAll('main input[id], main textarea[id]').forEach(e => { if (DIRTY.has(e.id) && !['checkbox', 'radio', 'file'].includes(e.type) && e.value) keep[e.id] = e.value });
   const foc = document.activeElement && document.activeElement.closest && document.activeElement.closest('main') ? document.activeElement.id : '';
   render();
   for (const id in keep) { const e = document.getElementById(id); if (e && !e.value) e.value = keep[id] }
@@ -997,7 +1000,7 @@ function vIssues() {
   const days = i => Math.floor((Date.now() - i.at) / 86400000);
   return `<h1 style="font-size:22px">Open issues follow-up</h1>
   <div class="chips"><button class="chip ${f === 'all' ? 'on' : ''}" data-act="issd" data-v="all">All${open.length}</button>${depts.map(d => `<button class="chip ${f === d ? 'on' : ''}" data-act="issd" data-v="${esc(d)}">${esc(d)} ${open.filter(i => (i.dept || 'Other') === d).length}</button>`).join('')}</div>
-  <div class="list">${L.length ? L.map(i => { const d = days(i); return `<div class="card" style="gap:8px"><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><b style="font-size:15px">${esc(i.desc)}</b><span class="pill ${d >= 3 ? 'bad' : d >= 1 ? 'warn' : 'ok'}">${d ? 'Open ' + d + ' days' : 'Today'}</span></div><span class="mute" style="font-size:12px">${esc(i.staff)} · ${esc(i.location || '')} · reported to ${esc(i.dept || '—')} · ${pill(i.status)}</span>${(i.notes || []).map(n => `<span class="mute" style="font-size:12px">• ${esc(n.by)}: ${esc(n.text)}</span>`).join('')}<div class="grid3"><button class="btn2" data-act="inc" data-v="${esc(i.id)}">Details</button><button class="btn2" data-act="inc-note" data-v="${esc(i.id)}">Add note</button><button class="btn" style="min-height:46px" data-act="inc-close" data-v="${esc(i.id)}">Close</button></div></div>` }).join('') : '<div class="empty">No open issues</div>'}</div>`;
+  <div class="list">${L.length ? L.map(i => { const d = days(i); return `<div class="card" style="gap:8px"><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><b style="font-size:15px">${esc(i.desc)}</b><span class="pill ${d >= 3 ? 'bad' : d >= 1 ? 'warn' : 'ok'}">${d ? (LANG === 'ar' ? 'Open ' + d + ' days' : 'Open ' + d + (d === 1 ? ' day' : ' days')) : 'Today'}</span></div><span class="mute" style="font-size:12px">${esc(i.staff)} · ${esc(i.location || '')} · reported to ${esc(i.dept || '—')} · ${pill(i.status)}</span>${(i.notes || []).map(n => `<span class="mute" style="font-size:12px">• ${esc(n.by)}: ${esc(n.text)}</span>`).join('')}<div class="grid3"><button class="btn2" data-act="inc" data-v="${esc(i.id)}">Details</button><button class="btn2" data-act="inc-note" data-v="${esc(i.id)}">Add note</button><button class="btn" style="min-height:46px" data-act="inc-close" data-v="${esc(i.id)}">Close</button></div></div>` }).join('') : '<div class="empty">No open issues</div>'}</div>`;
 }
 const myAssigned = () => S.review ? [] : S.tasks.filter(t => t.assignedBy && t.status !== 'Completed' && (t.assignedTo === S.me || t.assignedTo === 'ALL'));
 function vAssign() {
@@ -1192,7 +1195,7 @@ function vStaff() {
   <div class="list">${S.employees.length ? S.employees.map(empRow).join('') : '<div class="empty">No staff yet, add them above</div>'}</div>
   ${legacy.length ? `<h2 style="font-size:16px">Signed in with the old system (by name)</h2><div class="list">${legacy.map(m => `<div class="item"><span class="tx"><b>${esc(m.name)}</b><span class="mute">Signed in ${tm(m.joinedAt)}</span></span><button class="btn2 btn-bad" data-act="kick-uid" data-v="${esc(m.id)}">Remove</button></div>`).join('')}</div>` : ''}
   ${owner ? `<h2 style="font-size:17px">Admins</h2>
-  <div class="list">${S.admins.filter(a => a.empId).map(a => `<div class="item" style="flex-wrap:wrap"><span class="tx"><b>${esc(a.name || '')}</b><span class="mute"><span dir="ltr">ID ${esc(a.empId)}</span> · ${a.role === 'management' ? 'Management' : a.role === 'supervisor' ? 'Supervisor' : 'Full admin'}${a.canAdmins ? ' · can add admins' : ''}</span></span>${a.id === S.user?.uid ? '<span class="pill mute">You</span>' : a.id === OWNER_UID ? '<span class="pill" style="background:#B8934F;color:#141414">Owner</span>' : `${isOwnerRole && a.role !== 'owner' ? `<button class="btn2" data-act="adm-perm" data-v="${esc(a.id)}">${a.canAdmins ? 'Remove add permission' : 'Give add permission'}</button>` : ''}${(a.role !== 'owner' || isOwnerRole) ? `<button class="btn2 btn-bad" data-act="adm-del" data-v="${esc(a.id)}">Delete</button>` : ''}`}</div>`).join('') || '<div class="empty">None</div>'}</div>` : ''}
+  <div class="list">${S.admins.filter(a => a.empId).map(a => `<div class="item" style="flex-wrap:wrap"><span class="tx" style="min-width:170px"><b>${esc(a.name || '')}</b><span class="mute"><span dir="ltr">ID ${esc(a.empId)}</span> · ${a.role === 'management' ? 'Management' : a.role === 'supervisor' ? 'Supervisor' : 'Full admin'}${a.canAdmins ? ' · can add admins' : ''}</span></span>${a.id === S.user?.uid ? '<span class="pill mute">You</span>' : a.id === OWNER_UID ? '<span class="pill" style="background:#B8934F;color:#141414">Owner</span>' : `${isOwnerRole ? `<button class="btn2" data-act="adm-role" data-v="${esc(a.id)}">Change role</button>` : ''}${isOwnerRole && a.role !== 'owner' ? `<button class="btn2" data-act="adm-perm" data-v="${esc(a.id)}">${a.canAdmins ? 'Remove add permission' : 'Give add permission'}</button>` : ''}${(a.role !== 'owner' || isOwnerRole) ? `<button class="btn2 btn-bad" data-act="adm-del" data-v="${esc(a.id)}">Delete</button>` : ''}`}</div>`).join('') || '<div class="empty">None</div>'}</div>` : ''}
   ${owner ? `<div class="card"><b>Add admin</b><span class="mute">Signs in from "Admin sign in" with their employee ID and password.</span><div class="field"><label for="admName">Name</label><input id="admName" placeholder="Mr. Mohammed"></div><div class="field"><label for="admId">Employee ID</label><input id="admId" inputmode="numeric" dir="ltr"></div><div class="field"><label for="admRole">Role</label><select id="admRole"><option value="management">Management (like Mr. Mohammed and Mr. Turki)</option><option value="supervisor">Supervisor (shift board and reports only)</option>${isMe0 ? '<option value="owner">Full admin</option><option value="review">Apple review account (test only)</option>' : ''}</select></div><div class="field"><label for="admPw">Password (6+ characters)</label><input id="admPw" type="password" dir="ltr" autocomplete="new-password"></div><button class="btn" data-act="adm-add">Add</button></div>` : ''}
   <button class="btn2" data-act="logout">Sign out</button>`;
 }
@@ -1565,7 +1568,9 @@ const A = {
   unblock: b => W(() => deleteDoc(doc(db, 'blocked', b.dataset.v)), 'Restored – needs to sign in with a new code').catch(() => { }),
   'adm-add': () => addAdmin(),
   'adm-perm': b => { const a = S.admins.find(x => x.id === b.dataset.v); if (a) W(() => updateDoc(doc(db, 'admins', a.id), { canAdmins: !a.canAdmins }), a.canAdmins ? 'Permission removed' : 'Permission given').catch(() => { }) },
-  'adm-del': b => W(() => deleteDoc(doc(db, 'admins', b.dataset.v)), 'Deleted').catch(() => { })
+  'adm-del': b => W(() => deleteDoc(doc(db, 'admins', b.dataset.v)), 'Deleted').catch(() => { }),
+  'adm-role': b => { const a = S.admins.find(x => x.id === b.dataset.v); if (!a || S.role !== 'owner' || a.id === S.user?.uid || a.id === OWNER_UID) return; const cur = a.role || 'owner'; openSheet(`${head2('Role · ' + esc(a.name || ''))}<span class="mute">Choose what they see when they sign in. They keep the same employee ID and password.</span>${[['management', 'Management', 'Management, chat and code only (like Mr. Mohammed and Mr. Turki)'], ['supervisor', 'Supervisor', 'Shift board and reports only'], ['owner', 'Full admin', 'Everything, including the staff pages']].map(([r, l, d]) => `<button class="item" data-act="adm-role-set" data-v="${esc(a.id)}" data-r="${r}" style="${cur === r ? 'border-color:var(--gold)' : ''}"><span class="tx"><b>${l}</b><span class="mute">${d}</span></span>${cur === r ? '<span class="pill ok">Current</span>' : ''}</button>`).join('')}`) },
+  'adm-role-set': b => { const id = b.dataset.v, r = b.dataset.r; if (S.role !== 'owner' || id === S.user?.uid || id === OWNER_UID || !['management', 'supervisor', 'owner'].includes(r)) return; closeSheet(); W(() => updateDoc(doc(db, 'admins', id), { role: r }), 'Role changed').catch(() => { }) }
 };
 const NEED_SHIFT = new Set(['fcat', 'inc-save', 'new-task', 'task-save', 'new-ho', 'risk-new', 'risk-save', 'posts-open', 'posts-send', 'chat-send', 'lg-send', 'dv-send']);
 const noShift = (act, b) => (NEED_SHIFT.has(act) || (act === 'go' && ['dispatch', 'risk', 'safe', 'door'].includes(b?.dataset.v))) && !S.isAdmin && !myShift();
