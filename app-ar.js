@@ -1,5 +1,5 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
-import { getAuth, onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import { getAuth, onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, reauthenticateWithCredential, EmailAuthProvider, updatePassword } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, updateDoc, addDoc, deleteDoc, getDocs, onSnapshot, arrayUnion, collection, query, orderBy, limit, where, writeBatch } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 
 /* ================= helpers ================= */
@@ -209,7 +209,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '94';
+const APP_V = '95';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -248,6 +248,7 @@ function onUser(u) {
       try { const a = await getDoc(doc(db, 'admins', u.uid)); if (a.exists()) { ok = true; name = a.data().name || name; role = a.data().role || 'owner'; S.canAdmins = !!a.data().canAdmins } } catch (e) { }
       if (!ok) { try { const rv = await getDoc(doc(db, 'members', u.uid)); if (rv.exists() && rv.data().active && rv.data().review) { S.review = true; S.me = rv.data().name || 'App Review'; S.mode = 'app'; startData(); return } } catch (e) { } S.mode = 'notadmin'; render(); return }
       S.isAdmin = true; S.role = role; S.isSuper = role === 'owner' || !!S.canAdmins; S.isMgr = role === 'owner' || role === 'management'; S.me = name; S.mode = 'app'; setTimeout(() => pushSync(), 4000); setTimeout(pushAsk, 2500);
+      if (S.view === 'shift' && u.uid !== OWNER_UID) S.view = 'sup';
       if (role === 'management') { S.view = ['sup', 'code'].includes(S.view) ? S.view : 'sup'; if (!['assign', 'mgmt', 'issues', 'board', 'report', 'arch', 'perf', 'staff', 'settings'].includes(S.sup)) S.sup = 'mgmt' }
       startData();
     })();
@@ -401,10 +402,25 @@ function vShift() {
   if (!S.cfg) return cfgMissing();
   for (const x of S.shifts) if (x.staffUid === S.user?.uid && isStale(x) && !x._closing) { x._closing = 1; updateDoc(doc(db, 'shifts', x.id), { endAt: shiftEnd(x), autoClosed: true }).catch(() => { }) }
   const sh = myShift();
+  if (!sh && S.isAdmin && S.user?.uid !== OWNER_UID) return vAdminNoShift();
   if (!sh) return S.startStep === 'handover' ? vHandoverIn() : vStart();
   if (sh.role === 'cr') return vCR(sh);
   const tabs = `<div class="wrap" style="padding-bottom:0"><div class="chips"><button class="chip ${S.shTab !== 'cr' ? 'on' : ''}" data-act="shtab" data-v="p">الجولات والتشييك</button><button class="chip ${S.shTab === 'cr' ? 'on' : ''}" data-act="shtab" data-v="cr">غرفة التحكم (CR)</button></div></div>`;
   return tabs + (S.shTab === 'cr' ? vCR(sh) : vRound(sh));
+}
+async function pwSave(btn) {
+  const o = $('#pwOld').value, n = $('#pwNew').value, n2 = $('#pwNew2').value, u = auth.currentUser;
+  if (!u || !u.email) return toast('هذا الحساب ما له رقم سري');
+  if (!o) return toast('اكتب الرقم السري الحالي');
+  if (n.length < 8) return toast('الرقم السري الجديد 8 خانات على الأقل');
+  if (n !== n2) return toast('الرقمين الجديدين مو متطابقين');
+  if (n === o) return toast('اختار رقم سري مختلف عن الحالي');
+  btn.disabled = true; btn.textContent = 'جاري الحفظ…';
+  try { await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, o)); await updatePassword(u, n); closeSheet(); toast('تم تغيير الرقم السري ✅') }
+  catch (e) { const c = e?.code || ''; toast(c.includes('wrong-password') || c.includes('invalid-credential') ? 'الرقم السري الحالي غلط' : c.includes('too-many') ? 'محاولات كثيرة، جرب بعد شوي' : c.includes('weak') ? 'الرقم السري ضعيف، اختار أقوى' : 'ما قدرنا نغيّر الرقم السري، جرب مرة ثانية'); btn.disabled = false; btn.textContent = 'حفظ الرقم السري الجديد' }
+}
+function vAdminNoShift() {
+  return `<div class="wrap fit"><div class="card" style="align-items:center;text-align:center;gap:10px;padding:22px 16px"><div style="font-size:40px">🔒</div><b style="font-size:19px">حساب المسؤول للإدارة بس</b><button class="btn" style="width:100%" data-act="go" data-v="sup">${IC.grid || ''} الذهاب للإدارة</button><button class="btn2" style="width:100%" data-act="logout-ask">خروج والدخول كموظف</button></div></div>`
 }
 function vStart() {
   const T = S.cfg.shiftTypes || {};
@@ -1492,7 +1508,7 @@ const A = {
   'adm-open': () => { S.adminForm = true; S.loginMsg = ''; render() },
   'adm-close': () => { S.adminForm = false; S.loginMsg = ''; render() },
   'adm-login': () => adminLogin(),
-  'logout-ask': () => confirmSheet('تسجيل خروج؟', S.isAdmin ? 'تحتاج رقمك الوظيفي والرقم السري عشان ترجع تدخل.' : 'بعد الخروج تحتاج رمز جديد من المسؤول عشان ترجع تدخل.', 'logout', 'خروج', `<div class="row" style="gap:12px;font-size:13px"><a href="privacy.html" target="_blank" class="mute">سياسة الخصوصية</a><button class="chip" data-act="del-req" style="font-size:12px">طلب حذف حسابي</button></div>`),
+  'logout-ask': () => confirmSheet('تسجيل خروج؟', S.isAdmin ? 'تحتاج رقمك الوظيفي والرقم السري عشان ترجع تدخل.' : 'بعد الخروج تحتاج رمز جديد من المسؤول عشان ترجع تدخل.', 'logout', 'خروج', `<div class="row" style="gap:12px;font-size:13px;flex-wrap:wrap">${S.isAdmin && S.user?.email ? '<button class="chip" data-act="pw-open" style="font-size:12px">🔑 تغيير الرقم السري</button>' : ''}<a href="privacy.html" target="_blank" class="mute">سياسة الخصوصية</a><button class="chip" data-act="del-req" style="font-size:12px">طلب حذف حسابي</button></div>`),
   'del-req': () => confirmSheet('طلب حذف الحساب', 'بنرسل طلبك للإدارة، ويحذفون حسابك وبياناتك الشخصية. التقارير الرسمية اللي انرسلت تبقى عند الإدارة.', 'del-go', 'أرسل الطلب'),
   'del-go': async () => { closeSheet(); try { await pushPost('/notify', { to: 'admins', title: 'طلب حذف حساب', body: S.me + ' طلب حذف حسابه من التطبيق' }); await addChat({ ch: 'all', kind: 'text', text: 'Account deletion request – ' + S.me, photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() }); toast('تم إرسال طلبك للإدارة') } catch (e) { toast('تعذر الإرسال') } },
   logout: async () => { if (S.sheetOpen) { $('#sheet').hidden = true; S.sheetOpen = false } clearData(); S.adminForm = false; await signOut(auth); S.view = 'shift' },
@@ -1502,7 +1518,13 @@ const A = {
   shtab: b => { S.shTab = b.dataset.v; render() },
   'next-start': () => { if (!canStart(S.pickType)) { toast('مو وقت هالشفت · اختر الشفت الصح'); return } S.startStep = 'handover'; render(); ($('#root')||{}).scrollTop = 0 },
   'back-start': () => { S.startStep = 'type'; render() },
-  start: () => startShift(),
+  'pw-open': () => openSheet(`${head2('تغيير الرقم السري')}<span class="mute">لأمان حسابك. بعد التغيير تدخل بالرقم السري الجديد من أي جهاز.</span>
+  <label class="lbl" for="pwOld">الرقم السري الحالي</label><input id="pwOld" type="password" autocomplete="current-password" dir="ltr">
+  <label class="lbl" for="pwNew">الرقم السري الجديد (8 خانات أو أكثر)</label><input id="pwNew" type="password" autocomplete="new-password" dir="ltr">
+  <label class="lbl" for="pwNew2">أعد كتابة الرقم السري الجديد</label><input id="pwNew2" type="password" autocomplete="new-password" dir="ltr">
+  <button class="btn" data-act="pw-save">حفظ الرقم السري الجديد</button>`),
+  'pw-save': b => pwSave(b),
+  start: () => { if (S.isAdmin && S.user?.uid !== OWNER_UID) { toast('استلم الشفت من حساب الموظف'); return } startShift() },
   'start-round': () => startRound(),
   zone: b => { S.openZ = S.openZ === b.dataset.v ? null : b.dataset.v; render(); if (S.openZ && b.classList.contains('next')) setTimeout(() => document.querySelector(`.zh[data-v="${CSS.escape(S.openZ)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50) },
   'incf-ho': () => { S.view = 'inc'; S.incF = 'ho'; LS.set('lp_view', 'inc'); render() },
