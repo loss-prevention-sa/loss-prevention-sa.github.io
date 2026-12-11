@@ -130,6 +130,15 @@ const OLD_NIGHT = ['rest', 'spa', 'loading'];
 const zonesFor = type => (S.cfg?.zones || []).filter(z => !OLD_NIGHT.includes(z.id) && (z.kind !== 'night' || type === 'night'));
 const clItems = sh => (sh.closingList || []).flatMap(a => a.items.map(i => ({ ...i, area: a.name, aid: a.id })));
 const clAreaDone = (sh, a) => a.items.filter(i => sh.closing?.[i.id]).length;
+const CLST = { pending: ['Pending', 'pend'], accepted: ['Accepted', 'acc'], progress: ['In Progress', 'prog'], issue: ['Issue Found', 'iss'], done: ['Completed', 'done'] };
+function clEvents(date, aid) { return (S.chat || []).filter(m => m.kind === 'clev' && m.date === date && m.aid === aid).sort((a, b) => a.at - b.at) }
+function clState(date, aid) {
+  const all = clEvents(date, aid); let k = -1; all.forEach((m, i) => { if (m.st === 'released') k = i });
+  const E = all.slice(k + 1); const acc = E.find(m => m.st === 'accepted'); const done = E.find(m => m.st === 'done');
+  const iss = E.filter(m => m.st === 'issue'); const prog = E.find(m => m.st === 'progress');
+  const st = done ? (iss.length || done.ok === false ? 'issue' : 'done') : iss.length ? 'issue' : prog ? 'progress' : acc ? 'accepted' : 'pending';
+  return { st, E, all, acc, done, prog, iss, owner: acc ? acc.uid : null, ownerName: acc ? acc.by : '' };
+}
 const testOn = () => !!S.review || (!!S.isAdmin && LS.get('lp_test') === '1');
 const addChat = m => addDoc(collection(db, 'chat'), testOn() ? { ...m, test: true } : m);
 const chatFilt = () => { S.chat = (S.chatAll || []).filter(m => !!m.test === testOn()) };
@@ -209,7 +218,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '99';
+const APP_V = '100';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -569,7 +578,7 @@ function clAlarmTick() {
   if (!S.sheetOpen) render(); toast('Closing checklist time started – you have 1.5 hours');
 }
 function vClosing(sh) {
-  const L = sh.closingList; const full = L.filter(a => clAreaDone(sh, a) === a.items.length).length;
+  const L = sh.closingList; const full = L.filter(a => clAreaDone(sh, a) === a.items.length || (!sh.test && clState(sh.date, a.id).done)).length;
   const st = clStart(sh);
   if (st && Date.now() < st && !S.isAdmin) return `<div class="item"><span class="tx"><b>Closing checklist</b><span class="mute">Starts at ${tm(st)} · you’ll get an alert and a bell</span></span><span class="pill mute">${L.length} areas</span></div>`;
   const tline = st && Date.now() >= st ? (Date.now() < st + CL_DUR ? `<span class="mute">Time left for the checklist: <b data-cldl="${st + CL_DUR}">${hhmm(st + CL_DUR - Date.now())}</b></span>` : `<span class="mute" style="color:var(--bad,#A32D2D)">Checklist time is over (${tm(st + CL_DUR)})</span>`) : '';
@@ -577,8 +586,20 @@ function vClosing(sh) {
   let h = `<button class="btn2" data-act="cl-toggle">Hide closing checklist</button>`; h += `<div class="hero" style="margin-top:6px"><span class="sub">After making sure all restaurants and facilities are closed</span><div class="row" style="align-items:flex-end"><b style="font-size:20px">Closing checklist</b><b style="font-size:22px">${full} / ${L.length}</b></div><div class="bar"><i style="width:${Math.round(full / L.length * 100)}%"></i></div><span class="sub">Once per shift · areas completed</span></div><div class="list">`;
   h += L.map(a => {
     const d = clAreaDone(sh, a), n = a.items.length; const bad = a.items.some(i => sh.closing?.[i.id]?.ok === false);
-    const cls = d === n ? 'ok' : d ? 'warn' : 'mute'; const open = S.openZ === a.id;
-    return `<div class="zone"><button class="zh" data-act="zone" data-v="${esc(a.id)}" aria-expanded="${open}"><span class="badge ${cls}">${d === n ? IC.check : d ? IC.alert : IC.dash}</span><span class="nm"><b>${esc(String(a.name).split(' · ').pop())}</b><span>${d === n ? 'Completed' : d ? 'Left ' + (n - d) : 'Not started'}${bad ? ' · has observation' : ''}</span></span><b class="mute">${d}/${n}</b></button>${open ? `<div class="pts">${a.items.map(i => clRow(sh, i)).join('')}</div>` : ''}</div>`;
+    const c = sh.test ? null : clState(sh.date, a.id); const mine = sh.test || c.owner === S.user.uid;
+    const stK = sh.test ? (d === n ? (bad ? 'issue' : 'done') : d ? 'progress' : 'pending') : c.st; const [lbl, pc] = CLST[stK];
+    const cls = stK === 'done' ? 'ok' : stK === 'pending' ? 'mute' : 'warn'; const open = S.openZ === a.id && mine;
+    let who = '';
+    if (c) who = c.owner ? `${mine ? 'You' : esc(c.ownerName)} · took it ${tm(c.acc.at)}${c.prog ? ' · started ' + tm(c.prog.at) : ''}${c.done ? ' · done ' + tm(c.done.at) : ''}` : 'Not taken yet';
+    else who = d === n ? 'Completed' : d ? 'Left ' + (n - d) : 'Not started';
+    const head = `<span class="badge ${cls}">${stK === 'done' ? IC.check : stK === 'pending' ? IC.dash : IC.alert}</span><span class="nm"><b>${esc(String(a.name).split(' · ').pop())}</b><span>${who}</span></span><span class="clst ${pc}">${lbl}</span>`;
+    let body = '';
+    if (c && !c.owner) body = `<div class="pts" style="padding:10px"><button class="btn" style="min-height:44px;width:100%" data-act="cl-accept" data-v="${esc(a.id)}">✋ Take this task</button></div>`;
+    else if (c && !mine) {
+      const notes = c.iss.map(m => `<div class="clnote">⚠️ ${esc(m.item || '')}${m.note ? ' – ' + esc(m.note) : ''}</div>${m.photo ? `<div class="photos">${imgTag(m.photo)}</div>` : ''}`).join('');
+      body = `<div class="pts" style="padding:10px;display:flex;flex-direction:column;gap:8px">${c.done ? '' : `<div class="cllock">🔒 Taken by ${esc(c.ownerName)} – you can’t take it</div>`}${notes}${S.isAdmin && !c.done ? `<button class="btn2" data-act="cl-release" data-v="${esc(a.id)}">Release task</button>` : ''}</div>`;
+    } else if (open) body = `<div class="pts">${a.items.map(i => clRow(sh, i)).join('')}${c && !c.done && !d ? `<div style="padding:10px"><button class="btn2" style="width:100%" data-act="cl-release" data-v="${esc(a.id)}">Undo taking this task</button></div>` : ''}</div>`;
+    return `<div class="zone">${mine ? `<button class="zh" data-act="zone" data-v="${esc(a.id)}" aria-expanded="${open}">${head}</button>` : `<div class="zh">${head}</div>`}${body}</div>`;
   }).join('');
   return h + `</div><button class="btn2" style="border-color:var(--gold);color:var(--goldInk)" data-act="cl-print" data-v="${esc(sh.id)}">Print closing checklist</button>`;
 }
@@ -610,13 +631,41 @@ function clPost(sh, id, rec) {
   const iss = a.items.filter(i => cl[i.id] && !cl[i.id].ok).map(i => ({ t: i.en || i.name, n: cl[i.id].note, ph: cl[i.id].photo }));
   const ch = sh.between ? 'am' : sh.type; const nm = a.name.split('·').pop().trim();
   const text = ('Closing check – ' + nm + ': ' + (iss.length ? iss.map(x => x.t + ' – ' + x.n).join('; ') : 'all OK')).slice(0, 1000);
-  addChat({ ch, kind: 'closing', area: nm, ok: !iss.length, issues: iss.map(x => ({ t: x.t, n: x.n })), photo: (iss.find(x => x.ph) || {}).ph || null, text, by: S.me, uid: S.user.uid, role: '', at: Date.now() }).catch(e => console.error(e));
+  addChat({ ch, kind: 'clev', st: 'done', date: sh.date, aid: a.id, area: nm, n: a.items.length, ok: !iss.length, issues: iss.map(x => ({ t: x.t, n: x.n })), text, by: S.me, uid: S.user.uid, role: '', at: Date.now() }).catch(e => console.error(e));
+  notify('ch:' + ch, (iss.length ? '⚠️ ' : '✅ ') + 'After Closing – ' + nm, (iss.length ? 'Issue Found' : 'Completed') + ' · ' + S.me);
+}
+function clEv(sh, a, st, extra = {}) {
+  const ch = sh.between ? 'am' : sh.type; const nm = a.name.split('·').pop().trim();
+  const T = { accepted: 'accepted this task', progress: 'started checking', released: 'task released' };
+  return addChat({ ch, kind: 'clev', st, date: sh.date, aid: a.id, area: nm, ...extra, text: ('After Closing – ' + nm + ': ' + S.me + ' ' + (T[st] || st) + (extra.note ? ' – ' + extra.note : '')).slice(0, 1000), by: S.me, uid: S.user.uid, role: '', at: Date.now() });
+}
+function clProgress(sh, id) {
+  const a = (sh.closingList || []).find(x => x.items.some(i => i.id === id)); if (!a || sh.test) return;
+  const c = clState(sh.date, a.id); if (!c.prog && !c.done) clEv(sh, a, 'progress').catch(() => { });
+}
+async function clAccept(aid) {
+  const sh = myShift(); if (!sh || !sh.closingList) return; const a = sh.closingList.find(x => x.id === aid); if (!a) return;
+  const c = clState(sh.date, aid); if (c.owner && c.owner !== S.user.uid) { toast('Taken by ' + c.ownerName); return } if (c.owner) { S.openZ = aid; render(); return }
+  const ch = sh.between ? 'am' : sh.type; const nm = a.name.split('·').pop().trim();
+  try { await W(() => sh.test ? Promise.resolve() : clEv(sh, a, 'accepted'), 'You took ' + nm); if (!sh.test) notify('ch:' + ch, '✋ After Closing – ' + nm, S.me + ' took the task'); S.openZ = aid; render() } catch (e) { }
+}
+async function clRelease(aid) {
+  const sh = myShift(); const L = sh?.closingList || S.cfg.closing || CLOSING; const a = L.find(x => x.id === aid); if (!a) return;
+  const date = sh?.date || S.clRelDate; if (!date) return; const c = clState(date, aid);
+  if (!c.owner || c.done) return; if (c.owner !== S.user.uid && !S.isAdmin) return;
+  if (!confirm('Release ' + a.name.split('·').pop().trim() + '?')) return;
+  try { await W(() => clEv(sh || { type: 'night', date }, a, 'released'), 'Task released'); render() } catch (e) { }
 }
 async function clOk(id) {
   const sh = myShift(); if (!sh) return; if (S.ck?.cl) S.ck = null;
   const rec = { at: Date.now(), ok: true, note: '', photo: null, by: S.me };
-  try { await W(() => updateDoc(doc(db, 'shifts', sh.id), { ['closing.' + id]: rec })); if (!sh.test) clPost(sh, id, rec) } catch (e) { }
+  if (!clMine(sh, id)) return;
+  try { await W(() => updateDoc(doc(db, 'shifts', sh.id), { ['closing.' + id]: rec })); if (!sh.test) { clProgress(sh, id); clPost(sh, id, rec) } } catch (e) { }
   render();
+}
+function clMine(sh, id) {
+  if (sh.test) return true; const a = (sh.closingList || []).find(x => x.items.some(i => i.id === id)); if (!a) return false;
+  const c = clState(sh.date, a.id); if (!c.owner) { toast('Take the task first'); return false } if (c.owner !== S.user.uid) { toast('Taken by ' + c.ownerName); return false } return true;
 }
 function clNoteOpen(id) {
   const sh = myShift(); if (!sh) return; const ex = sh.closing?.[id];
@@ -631,7 +680,11 @@ async function clSave() {
   if (!c.photo) { toast('Attach a photo'); return }
   const rec = { at: Date.now(), ok: false, note: c.note, photo: c.photo, by: S.me };
   S.ck = null;
-  try { await W(() => updateDoc(doc(db, 'shifts', sh.id), { ['closing.' + c.pid]: rec }), 'Note saved'); if (!sh.test) clPost(sh, c.pid, rec) } catch (e) { }
+  if (!clMine(sh, c.pid)) return;
+  try {
+    await W(() => updateDoc(doc(db, 'shifts', sh.id), { ['closing.' + c.pid]: rec }), 'Note saved');
+    if (!sh.test) { const a = sh.closingList.find(x => x.items.some(i => i.id === c.pid)); const it = a.items.find(i => i.id === c.pid); clProgress(sh, c.pid); await clEv(sh, a, 'issue', { item: it.en || it.name, note: c.note, photo: c.photo }).catch(() => { }); notify('ch:' + (sh.between ? 'am' : sh.type), '⚠️ After Closing – ' + a.name.split('·').pop().trim(), c.note + ' · ' + S.me); clPost(sh, c.pid, rec) }
+  } catch (e) { }
   render();
 }
 async function printClosing(list) {
@@ -855,6 +908,13 @@ async function dvSend() {
   const m = { ch: dch, shiftId: dsh?.id || null, kind: 'vehicle', vtype: f.type, plate: plate.slice(0, 30), guest: guest.slice(0, 80), text: `Vehicle assigned – ${v[1]} – ${plate} – ${guest}`.slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() };
   try { await W(() => addChat(m), 'Vehicle logged and sent to chat'); notify('ch:' + dch, v[0] + ' Vehicle assigned', `${v[1]} · ${plate} · ${guest} (${S.me})`); S.dv = { type: f.type }; render() } catch (e) { }
 }
+function clCard(m, all) {
+  const c = clState(m.date, m.aid); const [lbl] = CLST[c.st]; const ic = { pending: '↩️', accepted: '✋', progress: '⏳', issue: '⚠️', done: '✅' }[c.st];
+  const W2 = { accepted: 'Accepted', progress: 'In Progress', issue: 'Issue Found', done: 'Completed', released: 'Released' };
+  const line = x => `<span>${tm(x.at)} ${W2[x.st] || x.st} – ${esc(x.by)}${x.st === 'issue' ? ': ' + esc(x.item || '') + (x.note ? ' – ' + esc(x.note) : '') : x.st === 'done' ? (x.ok ? ' · ' + x.n + '/' + x.n + ' ✓ No issues found' : ' · with observations') : ''}</span>`;
+  const ph = all.filter(x => x.photo).map(x => imgTag(x.photo, 'cimg')).join('');
+  return `<div class="msg posts ${c.st === 'issue' ? 'risk' : c.st === 'done' ? 'rku ok' : 'veh'}"><b dir="ltr" style="text-align:left">After Closing – ${esc(m.area)}</b><b dir="ltr" style="text-align:left">${ic} ${c.st === 'pending' ? 'Pending' : lbl}${c.owner ? ' · ' + esc(c.ownerName) : ''}</b><div dir="ltr" style="display:flex;flex-direction:column;gap:2px;border-left:2px solid var(--gold);padding-left:8px;text-align:left;font-size:13px">${all.map(line).join('')}</div>${ph}</div>`;
+}
 function chatMsgs(c) {
   const L = (S.chat || []).filter(m => m.ch === c && m.kind !== 'ack'); if (!L.length) return '<div class="empty">Start chatting with the shift</div>';
   let last = ''; const GONE = vGone();
@@ -867,6 +927,7 @@ function chatMsgs(c) {
     if (m.kind === 'code') return sep + codeCard(m, me);
     if (m.kind === 'inc') return sep + `<div class="msg posts ${m.cat === 'injury' ? 'risk bad' : 'veh'}"><b>${CATN[m.cat] || '📝 Note'} · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b>${(m.lines || []).map(x => `<span>${esc(x)}</span>`).join('')}${(m.photos || (m.photo ? [m.photo] : [])).map(ph => imgTag(ph, 'cimg')).join('')}</div>`;
     if (m.kind === 'log') { const k = LOGK[m.lk] || LOGK.safe; return sep + `<div class="msg posts veh"><b>${k.ic} ${k.name} · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b><div class="prow"><span>Villa</span><b dir="ltr">${esc(m.villa)}</b></div>${m.notes ? `<span>${esc(m.notes)}</span>` : ''}</div>` }
+    if (m.kind === 'clev') { const all = clEvents(m.date, m.aid); if (all[all.length - 1] !== m) return ''; return sep + clCard(m, all) }
     if (m.kind === 'closing') return sep + `<div class="msg posts ${m.ok ? 'rku ok' : 'risk'}"><b>🔒 Closing check · ${esc(m.area)} · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b>${m.ok ? '<span>All OK ✓</span>' : (m.issues || []).map(x => `<span>⚠️ ${esc(x.t)} – ${esc(x.n)}</span>`).join('')}${m.photo ? imgTag(m.photo, 'cimg') : ''}</div>`;
     if (m.kind === 'risk') return sep + riskCard(m, me);
     if (m.kind === 'risk-up') return sep + `<div class="msg posts rku ${m.status === 'Resolved' ? 'ok' : ''}"><b>${m.status === 'Resolved' ? '✓ Risk resolved' : '⏳ Risk in progress'} · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b><span>${esc(m.title)}</span></div>`;
@@ -1171,6 +1232,9 @@ function buildReport(date = S.supDate, type = S.supType) {
     if (clDone) L(clIss.length ? 'Closing checklist completed with the following observations:' : 'Closing checklist completed – all areas found closed and in good order.');
     for (const x of clIss) L(x.t, x.o);
     if (clLeft.length) L('Closing checklist not completed for: ' + clLeft.join(', ') + '.');
+    { const dt = patrol.find(x => x.closingList)?.date; const W2 = { accepted: 'accepted', progress: 'started', issue: 'issue', done: 'completed', released: 'released' };
+      const ids = dt ? [...new Set((S.chat || []).filter(m => m.kind === 'clev' && m.date === dt).map(m => m.aid))] : [];
+      if (ids.length) { L('After closing – task log:'); for (const id of ids) { const ev = clEvents(dt, id); if (!ev.length) continue; L('• ' + ev[0].area + ': ' + ev.map(x => x.by + ' ' + (W2[x.st] || x.st) + ' ' + tm(x.at) + (x.st === 'issue' && x.note ? ' (' + x.note + ')' : '')).join(', ')) } } }
     for (const x of B.patrol) L(x.t, x.o);
   }
   if (B.maint.length) { H('Maintenance / Safety Observations'); for (const x of B.maint) L(x.t, x.o) }
@@ -1569,6 +1633,8 @@ const A = {
   'cl-toggle': () => { S.clOpen = !S.clOpen; render() },
   'push-on': () => pushEnable(),
   'cl-ok': b => clOk(b.dataset.v),
+  'cl-accept': b => clAccept(b.dataset.v),
+  'cl-release': b => clRelease(b.dataset.v),
   'chat-ch': b => { S.chatDraft = $('#chatIn')?.value || ''; S.chatCh = b.dataset.v; render(); chatScroll() },
   'chat-send': () => chatSend(),
   'posts-open': () => postsOpen(),
