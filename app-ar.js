@@ -209,7 +209,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '98';
+const APP_V = '99';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -785,7 +785,7 @@ async function codeGo(i) {
   try {
     const ref = doc(collection(db, 'tasks')); W(() => setDoc(ref, t), `تم إطلاق Code ${c}`).catch(() => { });
     await addChat({ ch, kind: 'code', code: c, meaning: m, location: loc, taskId: ref.id, shiftId: sh?.id || null, text: `🚨 Code ${c} – ${m}${loc ? ' – ' + loc : ''} (Receiver: ${S.me})`, by: S.me, uid: S.user.uid, role: '', at: now });
-    notify(['ch:' + ch, 'admins'], `${CODE_DOT[c] || '🚨'} CODE ${c.toUpperCase()}${loc ? ' – ' + loc : ''}`, `${m} · ${S.me}`, 'code');
+    notify(['ch:' + ch, 'admins'], `${CODE_DOT[c] || '🚨'} CODE ${c.toUpperCase()}${loc ? ' – ' + loc : ''}`, `${m} · ${S.me}`, 'code', { code: c, meaning: m, loc, by: S.me, color: (CODES[+i] || [])[2], fg: hex6((CODES[+i] || [])[3]) });
   } catch (e) { console.error(e) }
 }
 const CODE_DOT = { White: '⚪', Black: '⚫', Yellow: '🟡', Red: '🔴', Green: '🟢', Blue: '🔵', Grey: '🩶', Orange: '🟠', Brown: '🟤' };
@@ -1749,7 +1749,8 @@ async function pushEnable() {
     LS.set('lp_push', '1'); await pushSync('تم تفعيل الإشعارات ✅'); toast('تم تفعيل الإشعارات'); render();
   } catch (e) { console.error(e); toast('تعذر تفعيل الإشعارات') }
 }
-const notify = (to, title, body, kind) => { if (!S.user || myShift()?.test || testOn()) return; pushPost('/notify', { to, title, body: String(body || '').slice(0, 180), except: S.user.uid, kind }) };
+const hex6 = h => /^#[0-9a-f]{3}$/i.test(h || '') ? '#' + h.slice(1).split('').map(x => x + x).join('') : h;
+const notify = (to, title, body, kind, la) => { if (!S.user || myShift()?.test || testOn()) return; pushPost('/notify', { to, title, body: String(body || '').slice(0, 180), except: S.user.uid, kind, la }) };
 const pushCard = () => pushOn() ? '' : `<button class="item" data-act="push-on" style="border-color:var(--gold)"><span class="tx"><b>🔔 فعّل الإشعارات</b><span class="mute">عشان يوصلك تنبيه حتى لو الجوال مقفول</span></span><span class="pill warn">تفعيل</span></button>`;
 /* ================= ticking ================= */
 let lastSup = 0, lastAE = 0;

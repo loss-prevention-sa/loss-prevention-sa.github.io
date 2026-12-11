@@ -92,6 +92,56 @@ workflows:
           end
           R
           rm -rf ios/App/Podfile.lock ios/App/Pods
+      - name: Live Activity
+        script: |
+          set -e
+          mkdir -p ios/App/LPCodeWidget
+          cp ios-la/CodeLive.swift ios-la/CodeAttributes.swift ios/App/LPCodeWidget/
+          cp ios-la/WidgetInfo.plist ios/App/LPCodeWidget/Info.plist
+          cp ios-la/CodeAttributes.swift ios-la/LAToken.swift ios/App/App/
+          plutil -replace NSSupportsLiveActivities -bool YES ios/App/App/Info.plist
+          ruby <<'R'
+          require 'xcodeproj'
+          pr = Xcodeproj::Project.open('ios/App/App.xcodeproj')
+          app = pr.targets.find { |x| x.name == 'App' }
+          unless pr.targets.any? { |x| x.name == 'LPCodeWidget' }
+            w = pr.new_target(:app_extension, 'LPCodeWidget', :ios, '16.2', nil, :swift)
+            g = pr.main_group.new_group('LPCodeWidget', 'LPCodeWidget')
+            ['CodeLive.swift', 'CodeAttributes.swift'].each { |f| w.source_build_phase.add_file_reference(g.new_file(f)) }
+            g.new_file('Info.plist')
+            w.add_system_framework(['WidgetKit', 'SwiftUI'])
+            w.build_configurations.each do |c|
+              b = c.build_settings
+              b['PRODUCT_BUNDLE_IDENTIFIER'] = 'sa.lossprevention.app.CodeWidget'
+              b['PRODUCT_NAME'] = '$(TARGET_NAME)'
+              b['INFOPLIST_FILE'] = 'LPCodeWidget/Info.plist'
+              b['GENERATE_INFOPLIST_FILE'] = 'NO'
+              b['SWIFT_VERSION'] = '5.0'
+              b['TARGETED_DEVICE_FAMILY'] = '1'
+              b['IPHONEOS_DEPLOYMENT_TARGET'] = '16.2'
+              b['MARKETING_VERSION'] = '1.1'
+              b['CURRENT_PROJECT_VERSION'] = '1'
+              b['SKIP_INSTALL'] = 'YES'
+              b['LD_RUNPATH_SEARCH_PATHS'] = '$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks'
+            end
+            app.add_dependency(w)
+            ph = app.new_copy_files_build_phase('Embed Foundation Extensions')
+            ph.symbol_dst_subfolder_spec = :plug_ins
+            bf = ph.add_file_reference(w.product_reference)
+            bf.settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy'] }
+            ag = pr.main_group.find_subpath('App', false)
+            ['CodeAttributes.swift', 'LAToken.swift'].each { |f| app.source_build_phase.add_file_reference(ag.new_file(f)) }
+          end
+          pr.save
+          d = 'ios/App/App/AppDelegate.swift'
+          ad = File.read(d)
+          unless ad.include?('LAToken.start()')
+            ad.sub!('// Override point for customization after application launch.', "// Override point for customization after application launch.\n        LAToken.start()")
+            ad.sub!('func applicationDidBecomeActive(_ application: UIApplication) {', "func applicationDidBecomeActive(_ application: UIApplication) {\n        LAToken.endAll()\n        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { LAToken.send() }")
+            raise 'AppDelegate patch failed' unless ad.include?('LAToken.start()') && ad.include?('LAToken.endAll()')
+            File.write(d, ad)
+          end
+          R
       - name: Sync
         script: npx cap sync ios
       - name: Signing
