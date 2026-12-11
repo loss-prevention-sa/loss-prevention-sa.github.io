@@ -209,7 +209,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '95';
+const APP_V = '96';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -402,7 +402,7 @@ function vShift() {
   if (!S.cfg) return cfgMissing();
   for (const x of S.shifts) if (x.staffUid === S.user?.uid && isStale(x) && !x._closing) { x._closing = 1; updateDoc(doc(db, 'shifts', x.id), { endAt: shiftEnd(x), autoClosed: true }).catch(() => { }) }
   const sh = myShift();
-  if (!sh && S.isAdmin && S.user?.uid !== OWNER_UID) return vAdminNoShift();
+  if (!sh && S.isAdmin && S.user?.uid !== OWNER_UID && !testOn()) return vAdminNoShift();
   if (!sh) return S.startStep === 'handover' ? vHandoverIn() : vStart();
   if (sh.role === 'cr') return vCR(sh);
   const tabs = `<div class="wrap" style="padding-bottom:0"><div class="chips"><button class="chip ${S.shTab !== 'cr' ? 'on' : ''}" data-act="shtab" data-v="p">Rounds & checks</button><button class="chip ${S.shTab === 'cr' ? 'on' : ''}" data-act="shtab" data-v="cr">Control Room (CR)</button></div></div>`;
@@ -420,7 +420,7 @@ async function pwSave(btn) {
   catch (e) { const c = e?.code || ''; toast(c.includes('wrong-password') || c.includes('invalid-credential') ? 'Current password is incorrect' : c.includes('too-many') ? 'Too many attempts, try again later' : c.includes('weak') ? 'Password is too weak, choose a stronger one' : 'Could not change the password, try again'); btn.disabled = false; btn.textContent = 'Save new password' }
 }
 function vAdminNoShift() {
-  return `<div class="wrap fit"><div class="card" style="align-items:center;text-align:center;gap:10px;padding:22px 16px"><div style="font-size:40px">🔒</div><b style="font-size:19px">Admin account is for management only</b><button class="btn" style="width:100%" data-act="go" data-v="sup">${IC.grid || ''} Go to Management</button><button class="btn2" style="width:100%" data-act="logout-ask">Sign out and sign in as staff</button></div></div>`
+  return `<div class="wrap fit"><div class="card" style="align-items:center;text-align:center;gap:10px;padding:22px 16px"><div style="font-size:40px">🔒</div><b style="font-size:19px">Admin account is for management only</b><button class="btn" style="width:100%" data-act="go" data-v="sup">${IC.grid || ''} Go to Management</button><button class="btn2" style="width:100%" data-act="test-start">🧪 Test shift</button><button class="btn2" style="width:100%" data-act="logout-ask">Sign out and sign in as staff</button></div></div>`
 }
 function vStart() {
   const T = S.cfg.shiftTypes || {};
@@ -1524,7 +1524,8 @@ const A = {
   <label class="lbl" for="pwNew2">Repeat the new password</label><input id="pwNew2" type="password" autocomplete="new-password" dir="ltr">
   <button class="btn" data-act="pw-save">Save new password</button>`),
   'pw-save': b => pwSave(b),
-  start: () => { if (S.isAdmin && S.user?.uid !== OWNER_UID) { toast('Start shifts from your staff account'); return } startShift() },
+  'test-start': () => { LS.set('lp_test', '1'); chatFilt(); render() },
+  start: () => { if (S.isAdmin && S.user?.uid !== OWNER_UID && !testOn()) { toast('Start shifts from your staff account'); return } startShift() },
   'start-round': () => startRound(),
   zone: b => { S.openZ = S.openZ === b.dataset.v ? null : b.dataset.v; render(); if (S.openZ && b.classList.contains('next')) setTimeout(() => document.querySelector(`.zh[data-v="${CSS.escape(S.openZ)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50) },
   'incf-ho': () => { S.view = 'inc'; S.incF = 'ho'; LS.set('lp_view', 'inc'); render() },
