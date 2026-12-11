@@ -209,7 +209,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '96';
+const APP_V = '97';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -321,6 +321,7 @@ function _render() {
   renderNav(); hydrate();
 }
 function renderNav() {
+  setTimeout(checkCodeOv, 0);
   const el = $('#tabs'); if (!el) return;
   const un = CHS.reduce((n, c) => n + chatUnread(c), 0);
   const CH = ['chat', 'Chat' + (un ? ` <b class="nb">${un > 9 ? '9+' : un}</b>` : ''), IC.chat];
@@ -664,7 +665,7 @@ async function printClosing(list) {
 }
 /* ---------- chat ---------- */
 const chatSeen = c => +(LS.get('lp_chat_' + c) || 0);
-const chatUnread = c => (S.chat || []).filter(m => m.ch === c && m.kind !== 'vgo' && m.at > chatSeen(c) && m.uid !== S.user?.uid).length;
+const chatUnread = c => (S.chat || []).filter(m => m.ch === c && m.kind !== 'vgo' && m.kind !== 'ack' && m.at > chatSeen(c) && m.uid !== S.user?.uid).length;
 const chatCur = () => { const t = S.chatCh || myShift()?.type || guessType(); return t === 'between' ? 'am' : t };
 const CAR_SVG = '<svg viewBox="0 0 240 90" width="2.9em" height="1.1em" style="vertical-align:-0.15em" aria-hidden="true"> <path d="M10 62c-2-9 2-15 12-17l34-6c20-17 44-27 74-27 28 0 50 9 70 24l22 4c9 2 14 8 14 16v6c0 3-2 5-5 5h-12a22 22 0 0 0-43 0H78a22 22 0 0 0-43 0H16c-4 0-6-2-6-5z" fill="#15171b"/> <path d="M62 40c18-14 40-22 68-22 24 0 42 7 58 20z" fill="#2c3440"/> <path d="M62 40c18-14 40-22 68-22 24 0 42 7 58 20" fill="none" stroke="#c9ccd1" stroke-width="2.2"/> <path d="M126 19v20" stroke="#15171b" stroke-width="3"/> <path d="M20 58h196" stroke="#c9ccd1" stroke-width="1.4" opacity=".7"/> <path d="M210 48h16" stroke="#e9eef5" stroke-width="3.5" stroke-linecap="round"/> <path d="M14 52h8" stroke="#b03030" stroke-width="3" stroke-linecap="round"/> <g fill="#0d0d0d" stroke="#b9a98a" stroke-width="2.5"><circle cx="56" cy="73" r="15"/><circle cx="200" cy="73" r="15"/></g> <g stroke="#b9a98a" stroke-width="1.2" opacity=".9"><path d="M56 60v26M43 73h26M47 64l18 18M65 64 47 82"/><path d="M200 60v26M187 73h26M191 64l18 18M209 64l-18 18"/></g> <g fill="#15171b"><circle cx="56" cy="73" r="3"/><circle cx="200" cy="73" r="3"/></g></svg>';
 const VAN_SVG = '<svg viewBox="0 0 240 100" width="2.9em" height="1.2em" style="vertical-align:-0.2em" aria-hidden="true"> <path d="M8 78V58c0-6 3-10 9-13l34-22c5-4 11-6 18-6h135c9 0 15 4 18 12l6 20c2 6 4 12 4 18v11c0 3-2 5-5 5h-13a22 22 0 0 0-43 0H80a22 22 0 0 0-43 0H13c-3 0-5-2-5-5z" fill="#15171b"/> <path d="M60 22h150" stroke="#9aa3b5" stroke-width="2.5" stroke-linecap="round"/> <path d="M56 46 74 28h26v18z" fill="#2c3440"/> <path d="M104 28h46v18h-46zM154 28h46c4 0 7 2 8 5l4 13h-58z" fill="#2c3440"/> <path d="M100 28v50M152 28v50" stroke="#15171b" stroke-width="2"/> <path d="M12 64h214" stroke="#c9ccd1" stroke-width="1.4" opacity=".6"/> <path d="M10 54h14" stroke="#e9eef5" stroke-width="3.5" stroke-linecap="round"/> <path d="M226 56v10" stroke="#b03030" stroke-width="3" stroke-linecap="round"/> <g fill="#0d0d0d" stroke="#c9ccd1" stroke-width="2.5"><circle cx="58" cy="83" r="15"/><circle cx="198" cy="83" r="15"/></g> <g stroke="#c9ccd1" stroke-width="2" opacity=".9"><path d="M58 70v26M45 83h26M49 74l18 18M67 74 49 92"/><path d="M198 70v26M185 83h26M189 74l18 18M207 74l-18 18"/></g> <g fill="#15171b"><circle cx="58" cy="83" r="3"/><circle cx="198" cy="83" r="3"/></g></svg>';
@@ -784,10 +785,41 @@ async function codeGo(i) {
   try {
     const ref = doc(collection(db, 'tasks')); W(() => setDoc(ref, t), `Alert sent: Code ${c}`).catch(() => { });
     await addChat({ ch, kind: 'code', code: c, meaning: m, location: loc, taskId: ref.id, shiftId: sh?.id || null, text: `🚨 Code ${c} – ${m}${loc ? ' – ' + loc : ''} (Receiver: ${S.me})`, by: S.me, uid: S.user.uid, role: '', at: now });
-    notify(['ch:' + ch, 'admins'], `🚨 Code ${c} – ${m}`, `${loc ? loc + ' · ' : ''}Receiver: ${S.me}`);
+    notify(['ch:' + ch, 'admins'], `${CODE_DOT[c] || '🚨'} CODE ${c.toUpperCase()}${loc ? ' – ' + loc : ''}`, `${m} · ${S.me}`);
   } catch (e) { console.error(e) }
 }
-const codeCard = (m, me) => { const C = CODES.find(x => x[0] === m.code) || ['', '', '#C0392B', '#fff']; const tk = S.tasks.find(x => x.id === m.taskId); const done = tk?.status === 'Completed'; return `<div class="msg posts" style="border:2px solid ${C[2] === '#FFFFFF' || C[2] === '#F5F1EA' ? '#141414' : C[2]}"><b dir="ltr" style="text-align:right">🚨 <span class="code-chip" style="background:${C[2]};color:${C[3]};padding:2px 8px;min-width:0">Code ${esc(m.code)}</span> · ${tm(m.at)}</b><span dir="ltr" style="text-align:right">${esc(m.meaning || '')}${m.location ? ' · ' + esc(m.location) : ''}</span><span class="mute">Receiver & owner: ${me ? 'You' : esc(m.by)}</span>${done ? '<span class="pill">✓ Done</span>' : (me && tk ? `<button class="btn2" style="min-height:40px" data-act="task" data-v="${esc(m.taskId)}">Mark done / update</button>` : '<span class="pill warn">In progress</span>')}</div>` };
+const CODE_DOT = { White: '⚪', Black: '⚫', Yellow: '🟡', Red: '🔴', Green: '🟢', Blue: '🔵', Grey: '🩶', Orange: '🟠', Brown: '🟤' };
+const codeAcks = m => (S.chat || []).filter(x => x.kind === 'ack' && x.ref === m.id);
+function activeCodeForMe() {
+  if (!S.user || S.mode !== 'app') return null; const now = Date.now();
+  return (S.chat || []).filter(m => m.kind === 'code' && m.uid !== S.user.uid && now - m.at < 60 * 60000 && m.code !== 'White').filter(m => { const tk = S.tasks.find(x => x.id === m.taskId); return !(tk && tk.status === 'Completed') && !codeAcks(m).some(a => a.uid === S.user.uid) && !LS.get('lp_ack_' + m.id) }).sort((a, b) => b.at - a.at)[0] || null;
+}
+let beepCtx = null, beepTimer = null;
+function beepStart() {
+  if (beepTimer) return; try { beepCtx = beepCtx || new (window.AudioContext || window.webkitAudioContext)() } catch (e) { return }
+  const one = t0 => { for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) { const t = t0 + r * 1.14 + k * 0.23, o = beepCtx.createOscillator(), g = beepCtx.createGain(); o.frequency.value = 1050; o.connect(g); g.connect(beepCtx.destination); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.5, t + 0.01); g.gain.setValueAtTime(0.5, t + 0.15); g.gain.linearRampToValueAtTime(0, t + 0.16); o.start(t); o.stop(t + 0.17) } };
+  const go = () => { try { beepCtx.resume(); one(beepCtx.currentTime + 0.05) } catch (e) { } }; go(); beepTimer = setInterval(go, 5000);
+  try { navigator.vibrate && navigator.vibrate([400, 200, 400, 200, 400]) } catch (e) { }
+}
+function beepStop() { clearInterval(beepTimer); beepTimer = null }
+document.addEventListener('pointerdown', () => { try { beepCtx = beepCtx || new (window.AudioContext || window.webkitAudioContext)(); beepCtx.resume() } catch (e) { } }, { once: true, capture: true });
+function checkCodeOv() {
+  const m = activeCodeForMe(); let ov = document.getElementById('codeOv');
+  if (!m) { if (ov) ov.remove(); beepStop(); return }
+  if (ov && ov.dataset.id === m.id) return;
+  const C = CODES.find(x => x[0] === m.code) || ['', '', '#C0392B', '#fff']; const light = C[2] === '#F5F1EA' || C[2] === '#FFFFFF';
+  if (!ov) { ov = document.createElement('div'); ov.id = 'codeOv'; document.body.appendChild(ov) }
+  ov.dataset.id = m.id;
+  ov.style.cssText = `position:fixed;inset:0;z-index:9999;background:${C[2]};color:${C[3]};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:30px;text-align:center;${light ? 'border:10px solid #C0392B;' : ''}`;
+  ov.innerHTML = `<div style="font-size:72px">🚨</div><div dir="ltr" style="font-size:48px;font-weight:800;letter-spacing:2px">CODE ${esc(String(m.code).toUpperCase())}</div><div dir="ltr" style="font-size:20px">${esc(m.meaning || '')}</div><div style="font-size:18px;background:rgba(0,0,0,.18);border-radius:14px;padding:12px 18px;line-height:1.8">${m.location ? '📍 ' + esc(m.location) + '<br>' : ''}👮 ${esc(m.by || '')} · ${tm(m.at)}</div><button data-act="code-ack" data-v="${esc(m.id)}" style="margin-top:18px;background:${light ? '#141414' : '#fff'};color:${light ? '#fff' : C[2]};font-weight:800;font-size:22px;border:0;border-radius:40px;padding:14px 56px;font-family:inherit">Acknowledged ✓</button>`;
+  beepStart();
+}
+async function codeAck(id) {
+  const m = (S.chat || []).find(x => x.id === id); LS.set('lp_ack_' + id, '1'); beepStop(); const ov = document.getElementById('codeOv'); if (ov) ov.remove();
+  if (m && S.user) { try { await addChat({ ch: m.ch, kind: 'ack', ref: id, text: 'ack', by: S.me, uid: S.user.uid, role: '', at: Date.now() }) } catch (e) { } }
+  checkCodeOv();
+}
+const codeCard = (m, me) => { const C = CODES.find(x => x[0] === m.code) || ['', '', '#C0392B', '#fff']; const tk = S.tasks.find(x => x.id === m.taskId); const done = tk?.status === 'Completed'; return `<div class="msg posts" style="border:2px solid ${C[2] === '#FFFFFF' || C[2] === '#F5F1EA' ? '#141414' : C[2]}"><b dir="ltr" style="text-align:right">🚨 <span class="code-chip" style="background:${C[2]};color:${C[3]};padding:2px 8px;min-width:0">Code ${esc(m.code)}</span> · ${tm(m.at)}</b><span dir="ltr" style="text-align:right">${esc(m.meaning || '')}${m.location ? ' · ' + esc(m.location) : ''}</span><span class="mute">Receiver & owner: ${me ? 'You' : esc(m.by)}</span>${(() => { const A = codeAcks(m); return A.length ? `<span class="mute" style="color:var(--ok,#2E7D32)">✓ Alert seen by: ${esc([...new Set(A.map(a => a.by))].join(', '))}</span>` : '' })()}${done ? '<span class="pill">✓ Done</span>' : (me && tk ? `<button class="btn2" style="min-height:40px" data-act="task" data-v="${esc(m.taskId)}">Mark done / update</button>` : '<span class="pill warn">In progress</span>')}</div>` };
 function menuOpen() {
   const it = (act, ic, l, v = '') => `<button class="mitem" data-act="${act}"${v ? ` data-v="${v}"` : ''}><span class="mic">${ic}</span><b>${l}</b></button>`;
   openSheet(`${head2('Menu')}<span class="mute">${esc(S.me)}</span><div class="mlist">
@@ -824,7 +856,7 @@ async function dvSend() {
   try { await W(() => addChat(m), 'Vehicle logged and sent to chat'); notify('ch:' + dch, v[0] + ' Vehicle assigned', `${v[1]} · ${plate} · ${guest} (${S.me})`); S.dv = { type: f.type }; render() } catch (e) { }
 }
 function chatMsgs(c) {
-  const L = (S.chat || []).filter(m => m.ch === c); if (!L.length) return '<div class="empty">Start chatting with the shift</div>';
+  const L = (S.chat || []).filter(m => m.ch === c && m.kind !== 'ack'); if (!L.length) return '<div class="empty">Start chatting with the shift</div>';
   let last = ''; const GONE = vGone();
   return L.map(m => {
     const d = fDay(dayStr(new Date(m.at))); const sep = d !== last ? `<div class="cday">${esc(d)}</div>` : ''; last = d;
@@ -1524,6 +1556,7 @@ const A = {
   <label class="lbl" for="pwNew2">Repeat the new password</label><input id="pwNew2" type="password" autocomplete="new-password" dir="ltr">
   <button class="btn" data-act="pw-save">Save new password</button>`),
   'pw-save': b => pwSave(b),
+  'code-ack': b => codeAck(b.dataset.v),
   'test-start': () => { LS.set('lp_test', '1'); chatFilt(); render() },
   start: () => { if (S.isAdmin && S.user?.uid !== OWNER_UID && !testOn()) { toast('Start shifts from your staff account'); return } startShift() },
   'start-round': () => startRound(),
