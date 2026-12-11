@@ -209,7 +209,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '97';
+const APP_V = '98';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -785,7 +785,7 @@ async function codeGo(i) {
   try {
     const ref = doc(collection(db, 'tasks')); W(() => setDoc(ref, t), `Alert sent: Code ${c}`).catch(() => { });
     await addChat({ ch, kind: 'code', code: c, meaning: m, location: loc, taskId: ref.id, shiftId: sh?.id || null, text: `🚨 Code ${c} – ${m}${loc ? ' – ' + loc : ''} (Receiver: ${S.me})`, by: S.me, uid: S.user.uid, role: '', at: now });
-    notify(['ch:' + ch, 'admins'], `${CODE_DOT[c] || '🚨'} CODE ${c.toUpperCase()}${loc ? ' – ' + loc : ''}`, `${m} · ${S.me}`);
+    notify(['ch:' + ch, 'admins'], `${CODE_DOT[c] || '🚨'} CODE ${c.toUpperCase()}${loc ? ' – ' + loc : ''}`, `${m} · ${S.me}`, 'code');
   } catch (e) { console.error(e) }
 }
 const CODE_DOT = { White: '⚪', Black: '⚫', Yellow: '🟡', Red: '🔴', Green: '🟢', Blue: '🔵', Grey: '🩶', Orange: '🟠', Brown: '🟤' };
@@ -1749,7 +1749,7 @@ async function pushEnable() {
     LS.set('lp_push', '1'); await pushSync('Notifications enabled ✅'); toast('Notifications enabled'); render();
   } catch (e) { console.error(e); toast('Couldn’t enable notifications') }
 }
-const notify = (to, title, body) => { if (!S.user || myShift()?.test || testOn()) return; pushPost('/notify', { to, title, body: String(body || '').slice(0, 180), except: S.user.uid }) };
+const notify = (to, title, body, kind) => { if (!S.user || myShift()?.test || testOn()) return; pushPost('/notify', { to, title, body: String(body || '').slice(0, 180), except: S.user.uid, kind }) };
 const pushCard = () => pushOn() ? '' : `<button class="item" data-act="push-on" style="border-color:var(--gold)"><span class="tx"><b>🔔 Enable notifications</b><span class="mute">Get alerts even when your phone is locked</span></span><span class="pill warn">Enable</span></button>`;
 /* ================= ticking ================= */
 let lastSup = 0, lastAE = 0;
