@@ -209,7 +209,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '93';
+const APP_V = '94';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -454,7 +454,11 @@ function endBtn(sh) {
 }
 async function postReport(type, date) {
   try {
-    await setDoc(doc(db, 'chat', 'rep_' + date + '_' + type), { ch: type, kind: 'report', date, type, text: 'Shift report', photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() });
+    const { G, inc, tsk, ids } = group(date, type); const P = G.filter(x => x.role !== 'cr');
+    const rd = P.reduce((n, x) => n + (x.rounds || []).filter(r => r.endAt).length, 0), rq = P.reduce((n, x) => n + (x.roundsRequired || 0), 0);
+    const ph = [...inc, ...tsk].reduce((n, x) => n + (x.photos || []).length + (x.afterPhotos || []).length, 0);
+    const sum = { staff: [...new Set(G.map(x => x.staff))].slice(0, 12), rounds: rd + '/' + rq, notes: inc.length, tasks: tsk.length, veh: (S.chat || []).filter(m => m.kind === 'vehicle' && ids.has(m.shiftId)).length, photos: ph };
+    await setDoc(doc(db, 'chat', 'rep_' + date + '_' + type), { ch: type, kind: 'report', date, type, sum, text: 'Shift report', photo: null, by: S.me, uid: S.user.uid, role: '', at: Date.now() });
     notify('admins', 'تقرير الشفت جاهز', (S.cfg.shiftTypes?.[type]?.name || type) + ' · ' + date);
   } catch (e) { }
 }
@@ -809,7 +813,7 @@ function chatMsgs(c) {
   return L.map(m => {
     const d = fDay(dayStr(new Date(m.at))); const sep = d !== last ? `<div class="cday">${esc(d)}</div>` : ''; last = d;
     const me = m.uid === S.user?.uid;
-    if (m.kind === 'report') { const T = S.cfg.shiftTypes?.[m.type] || {}; return sep + `<div class="msg posts"><b>تقرير الشفت جاهز · ${tm(m.at)}</b><span>${esc(T.name || m.type)} · ${esc(fDayE(m.date))}</span><button class="btn" style="min-height:44px" data-act="rep-open" data-d="${esc(m.date)}" data-t="${esc(m.type)}">عرض التقرير وإرساله</button></div>` }
+    if (m.kind === 'report') { const T = S.cfg.shiftTypes?.[m.type] || {}; const u = m.sum; const st = (n, l) => `<div style="flex:1;min-width:64px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px 4px;text-align:center"><b style="font-size:18px;display:block">${esc(String(n))}</b><span class="mute" style="font-size:12px">${l}</span></div>`; return sep + `<div class="msg posts"><b>📋 تقرير الشفت جاهز · ${tm(m.at)}</b><span>${esc(T.name || m.type)} · ${esc(fDayE(m.date))}</span>${u ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">${st(u.rounds, 'جولات')}${st(u.notes, 'ملاحظات')}${st(u.tasks, 'مهام')}${st(u.veh, 'سيارات')}</div>${u.staff?.length ? `<span class="mute">👮 ${esc(u.staff.join('، '))}</span>` : ''}${u.photos ? `<span class="mute">📷 ${u.photos} صور داخل التقرير</span>` : ''}` : ''}<button class="btn" style="min-height:44px" data-act="rep-open" data-d="${esc(m.date)}" data-t="${esc(m.type)}">عرض التقرير كامل</button></div>` }
     if (m.kind === 'vgo') return '';
     if (m.kind === 'vehicle') return GONE.has(m.id) ? '' : sep + vehCard(m, me);
     if (m.kind === 'code') return sep + codeCard(m, me);
@@ -1474,7 +1478,7 @@ function openReport(date, type) {
   S.supDate = date; S.supType = type; const txt = reportText(buildReport(date, type)); const mtxt = (txt + '\n\nBest regards,\n' + S.me + '\nLoss Prevention Department\nFour Seasons – Shura Island').split('\n').map(l => '\u200E' + l).join('\n'); const T = S.cfg.shiftTypes?.[type] || {};
   const subj = 'Security Report – ' + fDayE(date) + ' – ' + (T.name || type);
   openSheet(`${head2('تقرير الشفت')}<span class="mute">هذا تقرير الشفت كامل للتيم. أرسله على Outlook لمستر تركي ومستر محمد، واضغط Teams عشان ترسله PDF بالصور في شات RSS Loss Preventions.</span>
-  <div class="report" id="repText" style="max-height:45vh;overflow:auto">${esc(txt)}</div>
+  <div class="report" id="repText" style="max-height:45vh;overflow:auto">${esc(txt)}</div>${(() => { const R = buildReport(date, type).filter(l => l.photos && l.photos.length); return R.length ? `<span class="lbl">📷 الصور</span>${R.map(l => `<div style="display:flex;flex-direction:column;gap:4px"><span class="mute" style="font-size:13px" dir="auto">${esc(l.t)}</span><div class="photos">${l.photos.map(id => imgTag(id)).join('')}</div></div>`).join('')}` : '' })()}
   <div class="grid2"><button class="btn gold" data-act="rep-teams">Teams</button><a class="btn" href="ms-outlook://compose?to=mohamed.ahmed%40fourseasons.com&cc=turki.alhamdi%40fourseasons.com&subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(mtxt)}">Outlook</a></div>
   <a class="btn2" href="mailto:mohamed.ahmed@fourseasons.com?cc=turki.alhamdi%40fourseasons.com&subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(mtxt)}" style="text-align:center">إيميل (تطبيق البريد)</a>
   <div class="grid3"><a class="btn2" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">واتساب</a><button class="btn2" data-act="pdf">${IC.dl} PDF</button><button class="btn2" data-act="rep-copy" data-d="${esc(date)}" data-t="${esc(type)}">نسخ</button></div>`);
