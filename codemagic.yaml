@@ -64,6 +64,7 @@ workflows:
           set -e
 
           cp GoogleService-Info.plist ios/App/App/GoogleService-Info.plist
+          cp code.wav ios/App/App/code.wav
           cat > ios/App/App/App.entitlements <<'J'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -76,6 +77,9 @@ workflows:
           g = pr.main_group.find_subpath('App', false)
           unless g.files.any? { |f| f.path == 'GoogleService-Info.plist' }
             t.resources_build_phase.add_file_reference(g.new_file('GoogleService-Info.plist'))
+          end
+          unless g.files.any? { |f| f.path == 'code.wav' }
+            t.resources_build_phase.add_file_reference(g.new_file('code.wav'))
           end
           t.build_configurations.each { |c| c.build_settings['CODE_SIGN_ENTITLEMENTS'] = 'App/App.entitlements' }
           pr.save
@@ -95,7 +99,8 @@ workflows:
       - name: Version
         script: |
           cd ios/App
-          agvtool new-marketing-version 1.0
+          sed -i '' 's/MARKETING_VERSION = [0-9.]*;/MARKETING_VERSION = 1.1;/g' App.xcodeproj/project.pbxproj
+          plutil -replace CFBundleShortVersionString -string '$(MARKETING_VERSION)' App/Info.plist
           agvtool new-version -all $BUILD_NUMBER
       - name: Build
         script: xcode-project build-ipa --workspace "ios/App/App.xcworkspace" --scheme "App"
