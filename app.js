@@ -218,7 +218,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '103';
+const APP_V = '104';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -932,7 +932,7 @@ function chatMsgs(c) {
     if (m.kind === 'risk') return sep + riskCard(m, me);
     if (m.kind === 'risk-up') return sep + `<div class="msg posts rku ${m.status === 'Resolved' ? 'ok' : ''}"><b>${m.status === 'Resolved' ? '✓ Risk resolved' : '⏳ Risk in progress'} · ${tm(m.at)} · ${me ? 'You' : esc(m.by)}</b><span>${esc(m.title)}</span></div>`;
     if (m.kind === 'posts') return sep + `<div class="msg posts"><b>Post rotation · ${tm(m.at)} · by ${me ? 'You' : esc(m.by)}</b>${(m.posts || []).map(p => `<div class="prow"><span>${esc(fName(p.name))}</span><span class="pill">${esc(p.post)}</span></div>`).join('')}</div>`;
-    return sep + `<div class="msg${me ? ' me' : ''}"><b>${me ? 'You' : esc(m.by)}${m.role ? ' · ' + esc(m.role) : ''} · ${tm(m.at)}</b>${m.text ? `<span>${esc(m.text)}</span>` : ''}${m.photo ? imgTag(m.photo, 'cimg') : ''}</div>`;
+    return sep + `<div class="msg${me ? ' me' : ''}"><b>${me ? 'You' : esc(m.by)}${m.role ? ' · ' + esc(m.role) : ''} · ${tm(m.at)}</b>${m.text ? `<span>${esc(m.text)}</span>` : ''}${m.photo ? imgTag(m.photo, 'cimg') : ''}${m.rep ? '<i class="reptag">📋 In report</i>' : ''}</div>`;
   }).join('');
 }
 const CHS = ['all', ...TYPES];
@@ -945,9 +945,9 @@ function vChat() {
   const c = chatCur(); LS.set('lp_chat_' + c, Date.now());
   return `<div class="wrap chatw">${chatTop(c)}
   <div class="clist" id="chatList" data-c="${c}">${chatMsgs(c)}</div>
-  <div class="cbox">${S.chatPhoto ? `<div class="photos">${imgTag(S.chatPhoto)}<button class="btn2" data-act="chat-unph" style="min-height:36px">Remove photo</button></div>` : ''}<div class="crow"><textarea id="chatIn" rows="1" placeholder="Type a message…">${esc(S.chatDraft)}</textarea><label class="cph" aria-label="Attach photo">Photo<input type="file" accept="image/*" data-up="chat"></label><button class="btn" data-act="chat-send" style="min-height:44px">Send</button></div></div></div>`;
+  <div class="cbox">${S.chatPhoto ? `<div class="photos">${imgTag(S.chatPhoto)}<button class="btn2" data-act="chat-unph" style="min-height:36px">Remove photo</button></div>` : ''}<div class="crow"><textarea id="chatIn" rows="1" placeholder="Type a message…">${esc(S.chatDraft)}</textarea><button class="cph crep${S.chatRep ? ' on' : ''}" data-act="chat-rep" aria-pressed="${!!S.chatRep}" title="Goes into the shift report">📋</button><label class="cph" aria-label="Attach photo">Photo<input type="file" accept="image/*" data-up="chat"></label><button class="btn" data-act="chat-send" style="min-height:44px">Send</button></div></div></div>`;
 }
-const POSTS = ['Patrolling', 'Control Room (CR)', 'B Level', 'Gate', 'Lobby', 'Loading Area'];
+const POSTS = ['Patrolling', 'Control Room (CR)', 'B Level', 'Gate', 'Lobby', 'Loading Area', 'Task', 'Break'];
 const lastPosts = c => [...(S.chat || [])].reverse().find(m => m.ch === c && m.kind === 'posts');
 const postsDue = c => { const l = lastPosts(c); const live = S.shifts.some(x => !x.endAt && (x.type === c || (c === 'am' && x.type === 'between'))); return live && (!l || Date.now() - l.at > 2 * 3600000) };
 const hm = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
@@ -956,9 +956,9 @@ function postsOpen() {
   S.form = { kind: 'posts', ch: c, sel: null, map: {} }; drawPosts();
 }
 const fName = n => String(n || '').trim().split(/\s+/)[0] || '';
-const POST_IC = { 'Patrolling': '🚶', 'Control Room (CR)': '🖥️', 'B Level': '🅱️', 'Gate': '🚧', 'Lobby': '🛎️', 'Loading Area': '📦' };
+const POST_IC = { 'Patrolling': '🚶', 'Control Room (CR)': '🖥️', 'B Level': '🅱️', 'Gate': '🚧', 'Lobby': '🛎️', 'Loading Area': '📦', 'Task': '📝', 'Break': '☕' };
 function drawPosts() {
-  const f = S.form; const T = S.cfg.shiftTypes || {};
+  const f = S.form; f.tn = f.tn || {}; document.querySelectorAll('[data-tn]').forEach(i => f.tn[i.dataset.tn] = i.value); const T = S.cfg.shiftTypes || {};
   const srt = a => [...a].sort((x, y) => x.localeCompare(y));
   const onShift = [...new Set(S.shifts.filter(x => !x.endAt && (x.type === f.ch || (f.ch === 'am' && x.type === 'between'))).map(x => String(x.staff || '').trim()))].filter(Boolean);
   const dd = {}; (S.review ? [S.me] : onShift).forEach(n => { const k = fName(n).toLowerCase(); if (!dd[k] || n.length > dd[k].length) dd[k] = n });
@@ -971,12 +971,14 @@ function drawPosts() {
   ${all.length ? `<div class="pogrid">${all.map(card).join('')}</div>` : '<div class="mute">No one is on this shift right now</div>'}
   <span class="lbl">2. Choose the post${f.sel ? ': <b>' + esc(SN[f.sel] || f.sel) + '</b>' : ''}</span>
   <div class="pogrid po3">${POSTS.map(p => `<button class="popost${f.sel && f.map[f.sel] === p ? ' on' : ''}${f.sel ? '' : ' dim'}" data-act="po-post" data-v="${esc(p)}"><span>${POST_IC[p] || '📍'}</span>${esc(p)}</button>`).join('')}</div>
+  ${Object.keys(f.map).filter(k => f.map[k] === 'Task').map(k => `<div class="field"><label>📝 Task for ${esc(SN[k] || k)}</label><input data-tn="${esc(k)}" maxlength="80" placeholder="What is the task? (optional)" value="${esc(f.tn[k] || '')}"></div>`).join('')}
   ${sum.length ? `<div class="posum">${sum.map(([p, ns]) => `<div><span>${POST_IC[p] || ''} ${esc(p)}</span><b>${ns.map(x => esc(SN[x] || x)).join(', ')}</b></div>`).join('')}</div>` : ''}
   <button class="btn" data-act="posts-send">Send${n ? ' (' + n + ')' : ''}</button>`);
 }
 async function postsSend() {
   const f = S.form; if (!f) return;
-  const rows = Object.entries(f.map).map(([name, post]) => ({ name, post }));
+  f.tn = f.tn || {}; document.querySelectorAll('[data-tn]').forEach(i => f.tn[i.dataset.tn] = i.value.trim());
+  const rows = Object.entries(f.map).map(([name, post]) => ({ name, post: post === 'Task' && f.tn[name] ? 'Task – ' + f.tn[name] : post }));
   if (!rows.length) { toast('Choose names and posts first'); return }
   const m = { ch: f.ch, kind: 'posts', posts: rows, text: rows.map(r => r.name + ': ' + r.post).join(' | ').slice(0, 1000), photo: null, by: S.me, uid: S.user.uid, role: S.role === 'management' ? 'Management' : '', at: Date.now() };
   closeSheet();
@@ -991,8 +993,8 @@ function chatUpdate() {
 async function chatSend() {
   const t = ($('#chatIn')?.value || '').trim(); if (!t && !S.chatPhoto) return;
   if (S.chatUploading) { toast('Wait for the photo to upload'); return }
-  const m = { ch: chatCur(), text: t.slice(0, 1000), photo: S.chatPhoto || null, by: S.me, uid: S.user.uid, role: S.role === 'management' ? 'Management' : '', at: Date.now() };
-  S.chatDraft = ''; S.chatPhoto = null; const inp = $('#chatIn'); if (inp) inp.value = '';
+  const m = { ch: chatCur(), text: t.slice(0, 1000), photo: S.chatPhoto || null, ...(S.chatRep ? { rep: true, shiftId: myShift()?.id || null } : {}), by: S.me, uid: S.user.uid, role: S.role === 'management' ? 'Management' : '', at: Date.now() };
+  S.chatDraft = ''; S.chatPhoto = null; S.chatRep = false; const inp = $('#chatIn'); if (inp) inp.value = '';
   try { await W(() => addChat(m)); notify(m.ch === 'all' ? 'all' : 'ch:' + m.ch, m.ch === 'all' ? '📢 Message to all' : 'Chat ' + (S.cfg.shiftTypes?.[m.ch]?.label || m.ch), S.me + ': ' + (t || 'Photo')) } catch (e) { S.chatDraft = t; }
   render(); chatScroll();
 }
@@ -1259,6 +1261,8 @@ function buildReport(date = S.supDate, type = S.supType) {
   const ids2 = new Set(G.map(x => x.id)); const CM = (S.chat || []).filter(m => m.shiftId && ids2.has(m.shiftId));
   const VEH = CM.filter(m => m.kind === 'vehicle'), SAFE = CM.filter(m => m.kind === 'log' && m.lk === 'safe'), DOOR = CM.filter(m => m.kind === 'log' && m.lk === 'door');
   if (VEH.length) { const GG = vGone(); H('Dispatcher – Vehicle Assignment 🚐'); for (const m of VEH) { const g = GG.get(m.id); L('• ' + tme(m.at) + ' – ' + ((VT[m.vtype] || [, m.vtype])[1]) + ' ' + m.plate + ' – Assigned To: ' + m.guest + ' (' + m.by + ')' + (g ? ' – Departed ' + tme(g.at) : '')) } const dep = VEH.filter(m => GG.has(m.id)).length; L('Dispatcher – Shift Summary'); L('Total Vehicles Registered: ' + String(VEH.length).padStart(2, '0')); L('Total Vehicles Departed (GO): ' + String(dep).padStart(2, '0')) }
+  { const REP = (S.chat || []).filter(m => m.rep && !m.kind && (m.ch === type || m.ch === 'all' || (m.shiftId && ids2.has(m.shiftId))) && m.at >= t0 && m.at <= t1).sort((a, b) => a.at - b.at);
+    if (REP.length) { H('Important Updates from Chat 💬'); for (const m of REP) L('• ' + tme(m.at) + ' – ' + m.by + ': ' + (m.text || 'Photo'), { photos: m.photo ? [m.photo] : [] }) } }
   if (SAFE.length) { H('Safety Box 🔐'); for (const m of SAFE) L('• ' + tme(m.at) + ' – Villa ' + m.villa + (m.notes ? ': ' + m.notes : '') + ' (' + m.by + ')') }
   if (DOOR.length) { H('Door Programming 🚪'); for (const m of DOOR) L('• ' + tme(m.at) + ' – Villa ' + m.villa + (m.notes ? ': ' + m.notes : '') + ' (' + m.by + ')') }
   if (risk.length) { H('Risk Management ⚠️'); for (const r of risk) { L('• ' + r.title + ' – ' + (r.location || '') + ' | Level: ' + r.level + ' | Likelihood: ' + r.likely + ' | Status: ' + (r.status || 'Open'), { photos: r.photos || [] }); if (r.desc) L('  ' + r.desc); if (r.action) L('  Action taken: ' + r.action); L('  Reported by ' + r.staff + ' at ' + tme(r.at)) } }
@@ -1645,6 +1649,7 @@ const A = {
   'cl-accept': b => clAccept(b.dataset.v),
   'cl-release': b => clRelease(b.dataset.v),
   'chat-ch': b => { S.chatDraft = $('#chatIn')?.value || ''; S.chatCh = b.dataset.v; S.chMenu = false; render(); chatScroll() },
+  'chat-rep': () => { S.chatDraft = $('#chatIn')?.value || ''; S.chatRep = !S.chatRep; render(); if (S.chatRep) toast('Your next message will go into the shift report') },
   'chat-menu': () => { S.chatDraft = $('#chatIn')?.value || ''; S.chMenu = !S.chMenu; render() },
   'chat-send': () => chatSend(),
   'posts-open': () => postsOpen(),
