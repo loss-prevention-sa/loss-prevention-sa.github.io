@@ -218,7 +218,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '101';
+const APP_V = '102';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -955,16 +955,21 @@ function postsOpen() {
   const c = chatCur(); S.chatDraft = $('#chatIn')?.value || '';
   S.form = { kind: 'posts', ch: c, sel: null, map: {} }; drawPosts();
 }
+const POST_IC = { 'Patrolling': '🚶', 'Control Room (CR)': '🖥️', 'B Level': '🅱️', 'Gate': '🚧', 'Lobby': '🛎️', 'Loading Area': '📦' };
 function drawPosts() {
   const f = S.form; const T = S.cfg.shiftTypes || {};
-  const onShift = [...new Set(S.shifts.filter(x => !x.endAt && (x.type === f.ch || (f.ch === 'am' && x.type === 'between'))).map(x => x.staff))];
-  const names = S.review ? [S.me] : [...new Set([...onShift, ...(S.cfg.staff || [])])].filter(Boolean);
+  const srt = a => [...a].sort((x, y) => x.localeCompare(y));
+  const onShift = srt([...new Set(S.shifts.filter(x => !x.endAt && (x.type === f.ch || (f.ch === 'am' && x.type === 'between'))).map(x => x.staff))].filter(Boolean));
+  const all = S.review ? [S.me] : onShift;
   const n = Object.keys(f.map).length;
+  const card = x => `<button class="pocard${f.sel === x ? ' on' : ''}${f.map[x] ? ' set' : ''}" data-act="po-name" data-v="${esc(x)}"><b>${esc(x)}</b><small>${f.map[x] ? (POST_IC[f.map[x]] || '') + ' ' + esc(f.map[x]) : 'No post'}</small></button>`;
+  const sum = POSTS.map(p => [p, Object.keys(f.map).filter(k => f.map[k] === p)]).filter(x => x[1].length);
   openSheet(`${head2('Post rotation · ' + esc(T[f.ch]?.label || f.ch))}
-  <span class="lbl">1. Choose a name</span>
-  <div class="chips">${names.map(x => `<button class="chip pn${f.sel === x ? ' on' : ''}${f.map[x] ? ' set' : ''}" data-act="po-name" data-v="${esc(x)}">${esc(x)}${f.map[x] ? ` · <small>${esc(f.map[x])}</small>` : ''}</button>`).join('')}</div>
-  <span class="lbl">2. Choose the post${f.sel ? ': ' + esc(f.sel) : ''}</span>
-  <div class="chips">${POSTS.map(p => `<button class="chip${f.sel && f.map[f.sel] === p ? ' on' : ''}" data-act="po-post" data-v="${esc(p)}">${esc(p)}</button>`).join('')}</div>
+  <span class="lbl">1. Pick the officer</span>
+  ${all.length ? `<div class="pogrid">${all.map(card).join('')}</div>` : '<div class="mute">No one is on this shift right now</div>'}
+  <span class="lbl">2. Choose the post${f.sel ? ': <b>' + esc(f.sel) + '</b>' : ''}</span>
+  <div class="pogrid po3">${POSTS.map(p => `<button class="popost${f.sel && f.map[f.sel] === p ? ' on' : ''}${f.sel ? '' : ' dim'}" data-act="po-post" data-v="${esc(p)}"><span>${POST_IC[p] || '📍'}</span>${esc(p)}</button>`).join('')}</div>
+  ${sum.length ? `<div class="posum">${sum.map(([p, ns]) => `<div><span>${POST_IC[p] || ''} ${esc(p)}</span><b>${ns.map(esc).join(', ')}</b></div>`).join('')}</div>` : ''}
   <button class="btn" data-act="posts-send">Send${n ? ' (' + n + ')' : ''}</button>`);
 }
 async function postsSend() {
