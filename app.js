@@ -218,7 +218,7 @@ async function processRequests() {
 }
 
 /* ================= auth & data ================= */
-const APP_V = '100';
+const APP_V = '101';
 async function checkVersion() {
   try {
     const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }); const v = (await r.text()).trim();
@@ -937,11 +937,13 @@ function chatMsgs(c) {
 }
 const CHS = ['all', ...TYPES];
 function chatTabs() { const T = { ...(S.cfg.shiftTypes || {}), all: { label: '📢 All' } }, c = chatCur(); return CHS.map(k => { const u = chatUnread(k); return `<button class="chip ${c === k ? 'on' : ''}" data-act="chat-ch" data-v="${k}">${esc(T[k]?.label || k)}${u && k !== c ? ` <b class="nb">${u}</b>` : ''}</button>` }).join('') }
+function chatTop(c) {
+  const T = { ...(S.cfg.shiftTypes || {}), all: { label: '📢 All' } }; const other = CHS.filter(k => k !== c).reduce((n, k) => n + chatUnread(k), 0); const due = c !== 'all' && postsDue(c);
+  return `<div class="chtop">${c !== 'all' ? `<button class="btn2 chpost ${due ? 'due' : ''}" data-act="posts-open">${due ? '⏰ ' : '+ '}Posts${due ? ' · due now' : ''}</button>` : '<span style="flex:1"></span>'}<div class="chmenu"><button class="chmb" data-act="chat-menu" aria-expanded="${!!S.chMenu}"><span>${esc(T[c]?.label || c)}</span><span class="hb">☰</span>${other ? `<b class="nb">${other}</b>` : ''}</button>${S.chMenu ? `<div class="chpop" id="chatTabs">${CHS.map(k => { const u = chatUnread(k); return `<button class="${c === k ? 'on' : ''}" data-act="chat-ch" data-v="${k}"><span>${esc(T[k]?.label || k)}</span>${u && k !== c ? `<b class="nb">${u}</b>` : ''}</button>` }).join('')}</div>` : ''}</div></div>`;
+}
 function vChat() {
   const c = chatCur(); LS.set('lp_chat_' + c, Date.now());
-  return `<div class="wrap chatw"><div class="chips" id="chatTabs">${chatTabs()}</div><span class="mute">${c === 'all' ? 'Messages for all shifts · everyone gets them' : 'Shift chat ' + esc(S.cfg.shiftTypes?.[c]?.name || c) + ' · visible to the whole team and management'}</span>
-  ${c !== 'all' && postsDue(c) ? `<div class="note">It’s been 2+ hours since the last rotation, post a new one</div>` : ''}
-  ${c !== 'all' ? `<button class="btn2" style="border-color:var(--gold);color:var(--goldInk)" data-act="posts-open">+ Post rotation (every 2 hours)</button>` : ''}
+  return `<div class="wrap chatw">${chatTop(c)}
   <div class="clist" id="chatList" data-c="${c}">${chatMsgs(c)}</div>
   <div class="cbox">${S.chatPhoto ? `<div class="photos">${imgTag(S.chatPhoto)}<button class="btn2" data-act="chat-unph" style="min-height:36px">Remove photo</button></div>` : ''}<div class="crow"><textarea id="chatIn" rows="1" placeholder="Type a message…">${esc(S.chatDraft)}</textarea><label class="cph" aria-label="Attach photo">Photo<input type="file" accept="image/*" data-up="chat"></label><button class="btn" data-act="chat-send" style="min-height:44px">Send</button></div></div></div>`;
 }
@@ -976,7 +978,7 @@ async function postsSend() {
 }
 function chatScroll() { const l = $('#chatList'); if (l) l.scrollTop = l.scrollHeight }
 function chatUpdate() {
-  if (S.view === 'chat' && $('#chatList')) { const c = chatCur(); if ($('#chatList').dataset.c !== c) { render(); chatScroll(); renderNav(); return } LS.set('lp_chat_' + c, Date.now()); $('#chatList').innerHTML = chatMsgs(c); $('#chatTabs').innerHTML = chatTabs(); hydrate($('#chatList')); chatScroll() }
+  if (S.view === 'chat' && $('#chatList')) { const c = chatCur(); if ($('#chatList').dataset.c !== c) { render(); chatScroll(); renderNav(); return } LS.set('lp_chat_' + c, Date.now()); $('#chatList').innerHTML = chatMsgs(c); { const t = $('.chtop'); if (t) t.outerHTML = chatTop(c) } hydrate($('#chatList')); chatScroll() }
   renderNav();
 }
 async function chatSend() {
@@ -1635,7 +1637,8 @@ const A = {
   'cl-ok': b => clOk(b.dataset.v),
   'cl-accept': b => clAccept(b.dataset.v),
   'cl-release': b => clRelease(b.dataset.v),
-  'chat-ch': b => { S.chatDraft = $('#chatIn')?.value || ''; S.chatCh = b.dataset.v; render(); chatScroll() },
+  'chat-ch': b => { S.chatDraft = $('#chatIn')?.value || ''; S.chatCh = b.dataset.v; S.chMenu = false; render(); chatScroll() },
+  'chat-menu': () => { S.chatDraft = $('#chatIn')?.value || ''; S.chMenu = !S.chMenu; render() },
   'chat-send': () => chatSend(),
   'posts-open': () => postsOpen(),
   'po-name': b => { const f = S.form; f.sel = f.sel === b.dataset.v ? null : b.dataset.v; drawPosts() },

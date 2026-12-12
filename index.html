@@ -197,6 +197,9 @@ details.more[open]{display:flex;flex-direction:column;gap:12px}
 #root:has(.chatw) main{flex:1;min-height:0;display:flex}
 .chatw{flex:1;min-height:0;width:100%;margin:0 auto;align-self:stretch;padding-bottom:8px}
 .chatw>*{flex:none}
+.chtop{display:flex;align-items:center;gap:10px}.chpost{flex:1;min-height:44px;border-color:var(--gold)!important;color:var(--goldInk)!important;font-weight:700}.chpost.due{background:#FBF0DA}
+.chmenu{position:relative;flex:none}.chmb{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:#fff;font:inherit;font-weight:700;font-size:15px;color:var(--ink);position:relative}.chmb .hb{font-size:20px;line-height:1}.chmb .nb{position:absolute;top:-7px;left:-7px}
+.chpop{position:absolute;top:calc(100% + 6px);left:0;z-index:30;min-width:180px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.14);padding:6px;display:flex;flex-direction:column}.chpop button{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px;padding:0 12px;border:0;background:none;font:inherit;font-weight:700;font-size:15px;border-radius:8px;color:var(--ink);text-align:start}.chpop button.on{background:var(--ink);color:var(--bg)}
 .chatw .clist{flex:1 1 auto;height:auto;min-height:0}
 
 .next{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;min-height:72px;padding:12px 16px;border:0;border-radius:8px;background:var(--gold);color:#141414;text-align:center}
@@ -231,6 +234,6 @@ details.more[open]{display:flex;flex-direction:column;gap:12px}
 <div id="root"><div class="login"><div class="frame"><div class="mark"><span class="wordmark serif">LOSS PREVENTION</span><span class="mute">Loading…</span></div></div></div></div>
 <div class="sheet" id="sheet" hidden><button class="sheet-bg" data-act="close" aria-label="Close"></button><div class="sheet-card" role="dialog" aria-modal="true" id="sheetBody"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<script>(function(){var L="en";try{L=localStorage.getItem("lp_lang")||"en"}catch(e){}var d=document.documentElement;d.lang=L;d.dir=L==="ar"?"rtl":"ltr";var s=document.createElement("script");s.type="module";s.src=(L==="ar"?"app-ar.js":"app.js")+"?v=100";document.body.appendChild(s)})();</script>
+<script>(function(){var L="en";try{L=localStorage.getItem("lp_lang")||"en"}catch(e){}var d=document.documentElement;d.lang=L;d.dir=L==="ar"?"rtl":"ltr";var s=document.createElement("script");s.type="module";s.src=(L==="ar"?"app-ar.js":"app.js")+"?v=101";document.body.appendChild(s)})();</script>
 </body>
 </html>
